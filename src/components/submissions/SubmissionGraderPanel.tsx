@@ -122,6 +122,7 @@ export function SubmissionGraderPanel({ course, plan, questions }: SubmissionGra
     }
     const url = URL.createObjectURL(asset.blob);
     window.open(url, '_blank');
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
   };
 
   const handleRunAiGrading = async (sub: SubmissionRecord) => {

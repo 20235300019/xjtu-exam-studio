@@ -91,14 +91,21 @@ export function PaperBuilderPage() {
     [],
   );
   const favorites = useLiveQuery(
-    () => (activeCourseId ? db.favorites.where('course_id').equals(activeCourseId).toArray() : []),
+    async () =>
+      activeCourseId
+        ? (await db.favorites.where('course_id').equals(activeCourseId).toArray()).filter(
+            (f) => !f.deleted_at,
+          )
+        : [],
     [activeCourseId],
     [],
   );
   const savedPapers = useLiveQuery(
     async () => {
       if (!activeCourseId) return [];
-      const rows = await db.custom_papers.where('course_id').equals(activeCourseId).toArray();
+      const rows = (await db.custom_papers.where('course_id').equals(activeCourseId).toArray()).filter(
+        (p) => !p.deleted_at,
+      );
       return rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
     },
     [activeCourseId],
@@ -164,6 +171,7 @@ export function PaperBuilderPage() {
       meta: { count: generated.length },
       created_at: ts,
       updated_at: ts,
+      deleted_at: null,
     };
     await db.custom_papers.put(record);
     setPaperTitle(title);
@@ -183,7 +191,8 @@ export function PaperBuilderPage() {
   };
 
   const handleDeleteSavedPaper = async (id: string) => {
-    await db.custom_papers.delete(id);
+    const ts = nowIso();
+    await db.custom_papers.update(id, { deleted_at: ts, updated_at: ts });
     showToast('已删除该历史自组卷');
   };
 

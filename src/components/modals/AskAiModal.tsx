@@ -104,6 +104,7 @@ export function AskAiModal({
         model_used: res.model,
         created_at: ts,
         updated_at: ts,
+        deleted_at: null,
       });
       setSavedId(id);
       showToast('AI 解答完成并已自动归档至「AI 疑难问答笔记」', 'success');
@@ -148,6 +149,7 @@ export function AskAiModal({
       model_used: '手动归档',
       created_at: ts,
       updated_at: ts,
+      deleted_at: null,
     });
     setAnswer(manualAnswer.trim());
     setUsedModel('手动归档');

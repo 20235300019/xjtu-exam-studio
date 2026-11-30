@@ -83,7 +83,7 @@ export function AppShell({ courses, children }: AppShellProps) {
                 XJTU Exam Studio
               </h1>
               <span className="hidden rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 sm:inline-block">
-                v1.0
+                v1.0.1
               </span>
             </div>
             <p className="hidden text-xs text-slate-500 sm:block">
@@ -209,8 +209,8 @@ export function AppShell({ courses, children }: AppShellProps) {
         <main className="flex-1 px-4 py-5 pb-24 lg:px-8 lg:py-6 lg:pb-10">{children}</main>
       </div>
 
-      {/* 移动端 / iPad 竖屏底部导航栏 */}
-      <nav className="no-print fixed right-0 bottom-0 left-0 z-30 flex items-center justify-around border-t border-slate-200 bg-white/95 px-1 py-1.5 backdrop-blur-md lg:hidden">
+      {/* 移动端 / iPad 竖屏底部导航栏（适配底部安全区） */}
+      <nav className="no-print fixed right-0 bottom-0 left-0 z-30 flex items-center justify-around border-t border-slate-200 bg-white/95 px-1 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const active = activeView === item.id;

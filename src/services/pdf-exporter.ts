@@ -364,26 +364,59 @@ export function buildOfflinePrintableHtml(opts: PrintablePaperOptions): string {
 </html>`;
 }
 
-/** 唤起离线打印窗口（自动触发 window.print()，若被浏览器拦截则回退为下载离线 HTML） */
+/**
+ * 唤起页内离线矢量打印（采用隐藏 iframe 渲染，兼容 iPad 主屏幕 PWA 模式，避免 window.open 空白页）
+ * 打印触发失败时自动回退为下载离线单文件 HTML 试卷
+ */
 export function openOfflinePrintPaper(opts: PrintablePaperOptions): boolean {
-  const html = buildOfflinePrintableHtml(opts);
-  const win = window.open('', '_blank');
-  if (!win) {
+  try {
+    const html = buildOfflinePrintableHtml(opts);
+    const existing = document.getElementById('xjtu-offline-print-frame');
+    if (existing) existing.remove();
+
+    const iframe = document.createElement('iframe');
+    iframe.id = 'xjtu-offline-print-frame';
+    iframe.setAttribute('aria-hidden', 'true');
+    iframe.style.cssText =
+      'position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0;pointer-events:none;';
+    document.body.appendChild(iframe);
+
+    const frameDoc = iframe.contentDocument || iframe.contentWindow?.document;
+    const frameWin = iframe.contentWindow;
+    if (!frameDoc || !frameWin) {
+      iframe.remove();
+      downloadStandaloneHtmlPaper(opts);
+      return false;
+    }
+
+    frameDoc.open();
+    frameDoc.write(html);
+    frameDoc.close();
+
+    const cleanup = () => {
+      setTimeout(() => {
+        if (iframe.parentNode) iframe.remove();
+      }, 1500);
+    };
+
+    frameWin.addEventListener('afterprint', cleanup, { once: true });
+    setTimeout(() => {
+      try {
+        frameWin.focus();
+        frameWin.print();
+      } catch {
+        downloadStandaloneHtmlPaper(opts);
+      } finally {
+        setTimeout(() => {
+          if (iframe.parentNode) iframe.remove();
+        }, 60_000);
+      }
+    }, 280);
+    return true;
+  } catch {
     downloadStandaloneHtmlPaper(opts);
     return false;
   }
-  win.document.open();
-  win.document.write(html);
-  win.document.close();
-  setTimeout(() => {
-    try {
-      win.focus();
-      win.print();
-    } catch {
-      // 用户可点击顶部打印按钮
-    }
-  }, 320);
-  return true;
 }
 
 /** 导出独立离线 HTML 试卷文件（100% 不依赖弹窗权限，随时离线打开或打印） */

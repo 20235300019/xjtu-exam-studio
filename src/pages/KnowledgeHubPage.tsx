@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Lightbulb, Sparkles, Trash2 } from 'lucide-react';
 import { RichText } from '@/components/math/RichText';
-import { db } from '@/storage';
+import { db, nowIso } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
 
 export function KnowledgeHubPage() {
@@ -18,7 +18,9 @@ export function KnowledgeHubPage() {
   const qaNotes = useLiveQuery(
     async () => {
       if (!activeCourseId) return [];
-      const rows = await db.qa_notes.where('course_id').equals(activeCourseId).toArray();
+      const rows = (await db.qa_notes.where('course_id').equals(activeCourseId).toArray()).filter(
+        (n) => !n.deleted_at,
+      );
       return rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
     },
     [activeCourseId],
@@ -135,7 +137,8 @@ export function KnowledgeHubPage() {
                 <button
                   type="button"
                   onClick={async () => {
-                    await db.qa_notes.delete(note.id);
+                    const ts = nowIso();
+                    await db.qa_notes.update(note.id, { deleted_at: ts, updated_at: ts });
                     showToast('已删除该条问答笔记');
                   }}
                   className="text-slate-400 hover:text-rose-600"

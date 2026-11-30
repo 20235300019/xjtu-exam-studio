@@ -77,6 +77,18 @@ export function useQuestionActions(params: {
 
   const modals = (
     <>
+      <SimilarQuestionsModal
+        baseQuestion={similarBase}
+        allCourseQuestions={questions}
+        latestAttemptMap={latestMap}
+        favoriteIds={favoriteIds}
+        basketIds={basketSet}
+        onClose={() => setSimilarBase(null)}
+        onRecordResult={(qid, res) => handleRecordResult(qid, res, null)}
+        onToggleFavorite={handleToggleFavorite}
+        onToggleBasket={handleToggleBasket}
+      />
+
       {pendingReason && (
         <ReasonCapsuleModal
           open
@@ -103,18 +115,6 @@ export function useQuestionActions(params: {
           }}
         />
       )}
-
-      <SimilarQuestionsModal
-        baseQuestion={similarBase}
-        allCourseQuestions={questions}
-        latestAttemptMap={latestMap}
-        favoriteIds={favoriteIds}
-        basketIds={basketSet}
-        onClose={() => setSimilarBase(null)}
-        onRecordResult={(qid, res) => handleRecordResult(qid, res, null)}
-        onToggleFavorite={handleToggleFavorite}
-        onToggleBasket={handleToggleBasket}
-      />
     </>
   );
 

@@ -28,8 +28,10 @@ import {
   installCoursePack,
   loadAppSettings,
   recordAttemptBatch,
+  requestPersistentStorage,
   saveAppSettings,
   uninstallCoursePack,
+  type StoragePersistenceStatus,
 } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
 import { DEFAULT_APP_SETTINGS, type AppSettings, type AttemptResult } from '@/types';
@@ -42,9 +44,14 @@ export function LibrarySettingsPage() {
   const courses = useLiveQuery(() => db.courses.toArray(), [], []);
   const totalQuestions = useLiveQuery(() => db.questions.count(), [], 0);
   const totalAttempts = useLiveQuery(() => db.attempts.count(), [], 0);
-  const totalQaNotes = useLiveQuery(() => db.qa_notes.count(), [], 0);
+  const totalQaNotes = useLiveQuery(
+    async () => (await db.qa_notes.toArray()).filter((n) => !n.deleted_at).length,
+    [],
+    0,
+  );
 
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
+  const [storageStatus, setStorageStatus] = useState<StoragePersistenceStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [packUrl, setPackUrl] = useState('');
@@ -53,6 +60,7 @@ export function LibrarySettingsPage() {
 
   useEffect(() => {
     loadAppSettings().then(setSettings);
+    requestPersistentStorage().then(setStorageStatus);
   }, []);
 
   const handleLoadDemo = async () => {
@@ -415,6 +423,26 @@ export function LibrarySettingsPage() {
             <div className="text-xs text-slate-500">AI 疑难问答笔记</div>
           </div>
         </div>
+
+        {storageStatus && (
+          <div
+            className={`mt-3 rounded-xl border px-3.5 py-2 text-xs ${
+              storageStatus.persisted
+                ? 'border-emerald-200 bg-white text-emerald-800'
+                : 'border-amber-200 bg-amber-50 text-amber-900'
+            }`}
+          >
+            {storageStatus.persisted ? (
+              <span>
+                🛡️ 本机离线存储已获浏览器<strong>持久化保护</strong>（不会被系统自动回收）。
+              </span>
+            ) : (
+              <span>
+                ⚠️ 当前处于普通浏览器标签模式（iPad Safari 7 天未访问可能回收缓存）。建议点右上角「共享 → 添加到主屏幕」并定期导出备份或开启坚果云同步。
+              </span>
+            )}
+          </div>
+        )}
       </section>
 
       {/* 3. AI 助手、CF Worker 代理与坚果云 WebDAV 云同步配置 */}

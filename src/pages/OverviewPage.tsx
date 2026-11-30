@@ -52,7 +52,10 @@ export function OverviewPage() {
     [],
   );
   const favorites = useLiveQuery(
-    () => (cid ? db.favorites.where('course_id').equals(cid).toArray() : []),
+    async () =>
+      cid
+        ? (await db.favorites.where('course_id').equals(cid).toArray()).filter((f) => !f.deleted_at)
+        : [],
     [cid],
     [],
   );

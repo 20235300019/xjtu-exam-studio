@@ -166,12 +166,15 @@ export async function mergeBackupBundle(bundle: BackupBundle): Promise<MergeBack
         }
       }
 
-      // 3. 合并 qa_notes（按 UUID 去重）
-      const existingQaIds = new Set(await db.qa_notes.toCollection().primaryKeys());
-      const newNotes = bundle.qa_notes.filter((n) => !existingQaIds.has(n.id));
-      if (newNotes.length) {
-        await db.qa_notes.bulkPut(newNotes);
-        qaNotesAdded = newNotes.length;
+      // 3. 合并 qa_notes（按 updated_at 最新者胜出，兼容 deleted_at 软删除）
+      for (const note of bundle.qa_notes) {
+        const cur = await db.qa_notes.get(note.id);
+        if (!cur) {
+          await db.qa_notes.put(note);
+          qaNotesAdded++;
+        } else if (note.updated_at > cur.updated_at) {
+          await db.qa_notes.put(note);
+        }
       }
 
       // 4. 合并 custom_papers

@@ -114,7 +114,12 @@ export function DailyPracticePage() {
     [],
   );
   const favorites = useLiveQuery(
-    () => (activeCourseId ? db.favorites.where('course_id').equals(activeCourseId).toArray() : []),
+    async () =>
+      activeCourseId
+        ? (await db.favorites.where('course_id').equals(activeCourseId).toArray()).filter(
+            (f) => !f.deleted_at,
+          )
+        : [],
     [activeCourseId],
     [],
   );

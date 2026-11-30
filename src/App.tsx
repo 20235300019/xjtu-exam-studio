@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { AppShell } from '@/components/layout/AppShell';
+import { ErrorBoundary } from '@/components/layout/ErrorBoundary';
 import { AskAiModal } from '@/components/modals/AskAiModal';
 import { SelectionPopover } from '@/components/modals/SelectionPopover';
 import { OverviewPage } from '@/pages/OverviewPage';
@@ -11,7 +12,7 @@ import { MistakesPage } from '@/pages/MistakesPage';
 import { KnowledgeHubPage } from '@/pages/KnowledgeHubPage';
 import { MaterialsPage } from '@/pages/MaterialsPage';
 import { LibrarySettingsPage } from '@/pages/LibrarySettingsPage';
-import { db } from '@/storage';
+import { db, requestPersistentStorage } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
 
 export function App() {
@@ -34,6 +35,8 @@ export function App() {
   }, [courses, activeCourseId, setActiveCourseId]);
 
   useEffect(() => {
+    // 申请持久化存储权限，防止 iPad Safari 7 天未访问自动回收 IndexedDB
+    requestPersistentStorage();
     const onOnline = () => setOnline(true);
     const onOffline = () => setOnline(false);
     window.addEventListener('online', onOnline);
@@ -67,7 +70,7 @@ export function App() {
 
   return (
     <AppShell courses={courses}>
-      {renderPage()}
+      <ErrorBoundary>{renderPage()}</ErrorBoundary>
 
       {/* 全局划词「✨ 问 AI」浮动快捷条 */}
       <SelectionPopover

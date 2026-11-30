@@ -48,3 +48,36 @@ export function getLocalDateString(date = new Date()): string {
 export function nowIso(): string {
   return new Date().toISOString();
 }
+
+export interface StoragePersistenceStatus {
+  supported: boolean;
+  persisted: boolean;
+  usageBytes?: number;
+  quotaBytes?: number;
+}
+
+/** 向浏览器申请持久化存储权限（防止 iOS/iPadOS Safari 7 天未访问自动清空 IndexedDB） */
+export async function requestPersistentStorage(): Promise<StoragePersistenceStatus> {
+  if (typeof navigator === 'undefined' || !navigator.storage) {
+    return { supported: false, persisted: false };
+  }
+  try {
+    let persisted = false;
+    if (typeof navigator.storage.persisted === 'function') {
+      persisted = await navigator.storage.persisted();
+    }
+    if (!persisted && typeof navigator.storage.persist === 'function') {
+      persisted = await navigator.storage.persist();
+    }
+    let usageBytes: number | undefined;
+    let quotaBytes: number | undefined;
+    if (typeof navigator.storage.estimate === 'function') {
+      const est = await navigator.storage.estimate();
+      usageBytes = est.usage;
+      quotaBytes = est.quota;
+    }
+    return { supported: true, persisted, usageBytes, quotaBytes };
+  } catch {
+    return { supported: true, persisted: false };
+  }
+}

@@ -21,6 +21,29 @@ const PEN_COLORS = [
   { id: 'green', value: '#059669', label: '标记绿' },
 ];
 
+/** 按题目 ID 暂存草稿笔画，收起再展开或切换后不丢失演算过程 */
+const scratchpadCache = new Map<string, Stroke[]>();
+
+function drawSegment(
+  ctx: CanvasRenderingContext2D,
+  stroke: Stroke,
+  prev: StrokePoint,
+  curr: StrokePoint,
+) {
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.globalCompositeOperation = stroke.isEraser ? 'destination-out' : 'source-over';
+  ctx.strokeStyle = stroke.color;
+  const pressure = Math.max(0.35, Math.min(1.6, curr.p * 1.4));
+  ctx.lineWidth = stroke.isEraser ? stroke.width * 5 : stroke.width * pressure;
+  ctx.beginPath();
+  ctx.moveTo(prev.x, prev.y);
+  ctx.lineTo(curr.x, curr.y);
+  ctx.stroke();
+  ctx.restore();
+}
+
 interface ScratchpadDrawerProps {
   questionId: string;
   onDiagnoseWithAi?: (pngDataUrl: string) => void;
@@ -28,19 +51,25 @@ interface ScratchpadDrawerProps {
 
 /**
  * 轻量 Apple Pencil / 触控笔 / 鼠标草稿板
- * - 支持压感动态线宽
- * - 支持「仅手写笔防掌压误触」模式，适合 iPad 直接在网页演算选择/填空/小计算题
+ * - 增量绘制新线段（O(1) 渲染，写满整页依然跟手）
+ * - 按 questionId 自动保留笔迹，收起草稿板不丢失
+ * - 支持压感与「仅手写笔防掌压误触」模式
  */
 export function ScratchpadDrawer({ questionId, onDiagnoseWithAi }: ScratchpadDrawerProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const strokesRef = useRef<Stroke[]>([]);
+  const strokesRef = useRef<Stroke[]>(scratchpadCache.get(questionId) ?? []);
   const activeStrokeRef = useRef<Stroke | null>(null);
 
   const [color, setColor] = useState('#0f172a');
   const [isEraser, setIsEraser] = useState(false);
   const [penOnly, setPenOnly] = useState(false);
   const [showGrid, setShowGrid] = useState(true);
-  const [strokeCount, setStrokeCount] = useState(0);
+  const [strokeCount, setStrokeCount] = useState(() => (scratchpadCache.get(questionId) ?? []).length);
+
+  const syncCache = () => {
+    scratchpadCache.set(questionId, strokesRef.current);
+    setStrokeCount(strokesRef.current.length);
+  };
 
   const redrawAll = () => {
     const canvas = canvasRef.current;
@@ -53,28 +82,16 @@ export function ScratchpadDrawer({ questionId, onDiagnoseWithAi }: ScratchpadDra
     ctx.clearRect(0, 0, canvas.width / dpr, canvas.height / dpr);
 
     for (const stroke of strokesRef.current) {
-      if (stroke.points.length < 2) continue;
-      ctx.save();
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.globalCompositeOperation = stroke.isEraser ? 'destination-out' : 'source-over';
-      ctx.strokeStyle = stroke.color;
-
       for (let i = 1; i < stroke.points.length; i++) {
-        const prev = stroke.points[i - 1];
-        const curr = stroke.points[i];
-        const pressure = Math.max(0.35, Math.min(1.6, curr.p * 1.4));
-        ctx.lineWidth = stroke.isEraser ? stroke.width * 5 : stroke.width * pressure;
-        ctx.beginPath();
-        ctx.moveTo(prev.x, prev.y);
-        ctx.lineTo(curr.x, curr.y);
-        ctx.stroke();
+        drawSegment(ctx, stroke, stroke.points[i - 1], stroke.points[i]);
       }
-      ctx.restore();
     }
   };
 
   useEffect(() => {
+    strokesRef.current = scratchpadCache.get(questionId) ?? [];
+    setStrokeCount(strokesRef.current.length);
+
     const canvas = canvasRef.current;
     if (!canvas) return;
 
@@ -105,24 +122,39 @@ export function ScratchpadDrawer({ questionId, onDiagnoseWithAi }: ScratchpadDra
     if (penOnly && e.pointerType === 'touch') return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const pt = getLocalPoint(e);
+    const nextPt = { ...pt, x: pt.x + 0.1 };
     const stroke: Stroke = {
       color,
       width: 2.2,
       isEraser,
-      points: [pt, { ...pt, x: pt.x + 0.1 }],
+      points: [pt, nextPt],
     };
     activeStrokeRef.current = stroke;
-    strokesRef.current.push(stroke);
-    setStrokeCount(strokesRef.current.length);
-    redrawAll();
+    strokesRef.current = [...strokesRef.current, stroke];
+    syncCache();
+
+    const ctx = canvasRef.current?.getContext('2d');
+    if (ctx) {
+      const dpr = window.devicePixelRatio || 1;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      drawSegment(ctx, stroke, pt, nextPt);
+    }
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const stroke = activeStrokeRef.current;
     if (!stroke) return;
-    const pt = getLocalPoint(e);
-    stroke.points.push(pt);
-    redrawAll();
+    const prev = stroke.points[stroke.points.length - 1];
+    const curr = getLocalPoint(e);
+    stroke.points.push(curr);
+
+    // 增量仅画最新一段线，大幅降低 iPad 手写延迟
+    const ctx = canvasRef.current?.getContext('2d');
+    if (ctx && prev) {
+      const dpr = window.devicePixelRatio || 1;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      drawSegment(ctx, stroke, prev, curr);
+    }
   };
 
   const handlePointerUp = () => {
@@ -130,21 +162,20 @@ export function ScratchpadDrawer({ questionId, onDiagnoseWithAi }: ScratchpadDra
   };
 
   const handleUndo = () => {
-    strokesRef.current.pop();
-    setStrokeCount(strokesRef.current.length);
+    strokesRef.current = strokesRef.current.slice(0, -1);
+    syncCache();
     redrawAll();
   };
 
   const handleClear = () => {
     strokesRef.current = [];
-    setStrokeCount(0);
+    syncCache();
     redrawAll();
   };
 
   const handleExportForAi = () => {
     const canvas = canvasRef.current;
     if (!canvas || !onDiagnoseWithAi) return;
-    // 合成白底 PNG，避免透明背景导致视觉模型识别变差
     const out = document.createElement('canvas');
     out.width = canvas.width;
     out.height = canvas.height;
@@ -158,7 +189,6 @@ export function ScratchpadDrawer({ questionId, onDiagnoseWithAi }: ScratchpadDra
 
   return (
     <div className="no-print mt-3 overflow-hidden rounded-xl border border-slate-200 bg-white">
-      {/* 草稿板工具条 */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50 px-3 py-2 text-xs">
         <div className="flex items-center gap-2">
           <span className="inline-flex items-center gap-1 font-semibold text-slate-700">
@@ -249,7 +279,6 @@ export function ScratchpadDrawer({ questionId, onDiagnoseWithAi }: ScratchpadDra
         </div>
       </div>
 
-      {/* 手写画布 */}
       <div
         className="relative h-56 w-full sm:h-64"
         style={
@@ -272,7 +301,7 @@ export function ScratchpadDrawer({ questionId, onDiagnoseWithAi }: ScratchpadDra
         />
         {strokeCount === 0 && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-slate-400">
-            在此直接用 Apple Pencil 或鼠标打草稿演算（支持压感）
+            在此直接用 Apple Pencil 或鼠标打草稿演算（收起不丢笔迹）
           </div>
         )}
       </div>

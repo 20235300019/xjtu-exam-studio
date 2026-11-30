@@ -117,24 +117,29 @@ export async function recordAttemptBatch(
   return records;
 }
 
-/** 切换题目收藏 */
+/** 切换题目收藏（采用 deleted_at 软删除，确保多端云同步不会把取消的收藏复活） */
 export async function toggleFavorite(
   questionId: string,
   courseId: string,
   note = '',
 ): Promise<boolean> {
   const existing = await db.favorites.get(questionId);
-  if (existing) {
-    await db.favorites.delete(questionId);
+  const ts = nowIso();
+  if (existing && !existing.deleted_at) {
+    await db.favorites.put({
+      ...existing,
+      deleted_at: ts,
+      updated_at: ts,
+    });
     return false;
   }
-  const ts = nowIso();
   const fav: FavoriteRecord = {
     question_id: questionId,
     course_id: courseId,
-    note,
-    created_at: ts,
+    note: note || existing?.note || '',
+    created_at: existing?.created_at ?? ts,
     updated_at: ts,
+    deleted_at: null,
   };
   await db.favorites.put(fav);
   return true;

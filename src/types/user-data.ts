@@ -28,17 +28,18 @@ export const AttemptRecordSchema = z.object({
 });
 export type AttemptRecord = z.infer<typeof AttemptRecordSchema>;
 
-/** 题目收藏 */
+/** 题目收藏（支持 deleted_at 软删除，防止多端同步回弹） */
 export const FavoriteRecordSchema = z.object({
   question_id: z.string().min(1),
   course_id: z.string().min(1),
   note: z.string().default(''),
   created_at: z.string(),
   updated_at: z.string(),
+  deleted_at: z.string().nullable().optional().default(null),
 });
 export type FavoriteRecord = z.infer<typeof FavoriteRecordSchema>;
 
-/** AI 疑难问答笔记 */
+/** AI 疑难问答笔记（支持 deleted_at 软删除） */
 export const QaNoteRecordSchema = z.object({
   id: z.string().min(1),
   course_id: z.string().min(1),
@@ -49,10 +50,11 @@ export const QaNoteRecordSchema = z.object({
   model_used: z.string().default(''),
   created_at: z.string(),
   updated_at: z.string(),
+  deleted_at: z.string().nullable().optional().default(null),
 });
 export type QaNoteRecord = z.infer<typeof QaNoteRecordSchema>;
 
-/** 自由组卷记录 */
+/** 自由组卷记录（支持 deleted_at 软删除） */
 export const CustomPaperRecordSchema = z.object({
   id: z.string().min(1),
   course_id: z.string().min(1),
@@ -61,6 +63,7 @@ export const CustomPaperRecordSchema = z.object({
   meta: z.record(z.unknown()).default({}),
   created_at: z.string(),
   updated_at: z.string(),
+  deleted_at: z.string().nullable().optional().default(null),
 });
 export type CustomPaperRecord = z.infer<typeof CustomPaperRecordSchema>;
 

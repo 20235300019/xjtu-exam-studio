@@ -436,6 +436,7 @@ export function MaterialsPage() {
                       onClick={() => {
                         const url = URL.createObjectURL(m.blob);
                         window.open(url, '_blank');
+                        setTimeout(() => URL.revokeObjectURL(url), 60_000);
                       }}
                       className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-white px-2.5 py-1 font-semibold text-blue-700 hover:bg-blue-50"
                     >
