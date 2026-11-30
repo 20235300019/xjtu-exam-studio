@@ -20,7 +20,7 @@ export interface AppSettings {
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   ai_provider: 'gemini',
   gemini_api_key: '',
-  gemini_model: 'gemini-3.5-flash',
+  gemini_model: 'gemini-3.8-flash',
   openai_base_url: 'https://api.deepseek.com/v1',
   openai_api_key: '',
   openai_model: 'deepseek-chat',

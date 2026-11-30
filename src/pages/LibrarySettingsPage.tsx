@@ -495,14 +495,14 @@ export function LibrarySettingsPage() {
                   list="gemini-model-presets"
                   value={settings.gemini_model}
                   onChange={(e) => setSettings({ ...settings, gemini_model: e.target.value })}
-                  placeholder="gemini-3.5-flash"
+                  placeholder="gemini-3.8-flash"
                   className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
                 />
                 <datalist id="gemini-model-presets">
-                  <option value="gemini-3.5-flash" />
+                  <option value="gemini-3.8-flash" />
+                  <option value="gemini-3.6-flash" />
                   <option value="gemini-flash-latest" />
                   <option value="gemini-3-flash-preview" />
-                  <option value="gemini-2.5-flash" />
                 </datalist>
               </label>
             </>

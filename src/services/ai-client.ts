@@ -77,13 +77,17 @@ async function callGeminiWithFallback(params: {
   timeoutMs?: number;
 }): Promise<{ json: Record<string, unknown>; model: string }> {
   const cleanKey = params.apiKey.trim();
+  const rawPrimary = (params.primaryModel || 'gemini-3.8-flash').trim();
+  const normalizedPrimary =
+    rawPrimary === 'gemini-2.5-flash' || rawPrimary === 'gemini-3.5-flash'
+      ? 'gemini-3.8-flash'
+      : rawPrimary;
   const candidates = [
     ...new Set([
-      (params.primaryModel || 'gemini-3.5-flash').trim(),
-      'gemini-3.5-flash',
+      normalizedPrimary,
+      'gemini-3.8-flash',
+      'gemini-3.6-flash',
       'gemini-flash-latest',
-      'gemini-3-flash-preview',
-      'gemini-2.5-flash',
     ]),
   ];
 
@@ -234,7 +238,6 @@ export async function askAiQuestion(params: AiAskParams): Promise<AiAskResponse>
       systemInstruction: { parts: [{ text: systemText }] },
       contents: [{ role: 'user', parts }],
       generationConfig: {
-        temperature: 0.35,
         maxOutputTokens: 2048,
       },
     },
@@ -326,7 +329,6 @@ export async function gradeHandwrittenPdfWithGemini(params: {
         },
       ],
       generationConfig: {
-        temperature: 0.2,
         maxOutputTokens: 8192,
         responseMimeType: 'application/json',
       },
