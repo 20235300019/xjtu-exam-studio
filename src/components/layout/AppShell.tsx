@@ -83,7 +83,7 @@ export function AppShell({ courses, children }: AppShellProps) {
                 XJTU Exam Studio
               </h1>
               <span className="hidden rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 sm:inline-block">
-                v1.0.1
+                v1.0.2
               </span>
             </div>
             <p className="hidden text-xs text-slate-500 sm:block">

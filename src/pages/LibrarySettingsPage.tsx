@@ -257,11 +257,11 @@ export function LibrarySettingsPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {/* iPadOS Safari 对未注册的自定义后缀使用 accept 会把文件置灰，故不限制 accept，交由前端解析器校验 */}
             <input
               ref={packInputRef}
               type="file"
               multiple
-              accept=".examhub,.json,.zip"
               className="hidden"
               onChange={(e) => handlePackFilesChange(e.target.files)}
             />
@@ -384,7 +384,6 @@ export function LibrarySettingsPage() {
             <input
               ref={backupInputRef}
               type="file"
-              accept=".examhub-backup,.json,.zip"
               className="hidden"
               onChange={(e) => handleBackupImport(e.target.files?.[0])}
             />
