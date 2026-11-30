@@ -15,6 +15,7 @@ const ALLOWED_HOST_SUFFIXES = [
   'github.com',
   'api.deepseek.com',
   'dashscope.aliyuncs.com',
+  'aiplatform.googleapis.com',
 ];
 
 function isAllowedHost(hostname: string): boolean {

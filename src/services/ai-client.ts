@@ -80,9 +80,11 @@ async function callGeminiWithFallback(params: {
   const isAqKey = cleanKey.startsWith('AQ.');
   const candidates = [
     ...new Set([
-      (params.primaryModel || 'gemini-2.5-flash').trim(),
-      'gemini-2.5-flash',
+      (params.primaryModel || 'gemini-3.5-flash').trim(),
+      'gemini-3.5-flash',
       'gemini-flash-latest',
+      'gemini-3-flash-preview',
+      'gemini-2.5-flash',
     ]),
   ];
 
@@ -95,7 +97,7 @@ async function callGeminiWithFallback(params: {
     ];
     if (isAqKey) {
       list.push(
-        `https://aiplatform.googleapis.com/v1/publishers/google/models/${encoded}:generateContent`,
+        `https://aiplatform.googleapis.com/v1/publishers/google/models/${encoded}:generateContent?key=${encodeURIComponent(cleanKey)}`,
       );
     }
     return list;

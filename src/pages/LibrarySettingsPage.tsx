@@ -492,11 +492,18 @@ export function LibrarySettingsPage() {
                 <span>Gemini 模型名称</span>
                 <input
                   type="text"
+                  list="gemini-model-presets"
                   value={settings.gemini_model}
                   onChange={(e) => setSettings({ ...settings, gemini_model: e.target.value })}
-                  placeholder="gemini-2.5-flash"
+                  placeholder="gemini-3.5-flash"
                   className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
                 />
+                <datalist id="gemini-model-presets">
+                  <option value="gemini-3.5-flash" />
+                  <option value="gemini-flash-latest" />
+                  <option value="gemini-3-flash-preview" />
+                  <option value="gemini-2.5-flash" />
+                </datalist>
               </label>
             </>
           ) : (
