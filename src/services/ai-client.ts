@@ -76,6 +76,8 @@ async function callGeminiWithFallback(params: {
   body: Record<string, unknown>;
   timeoutMs?: number;
 }): Promise<{ json: Record<string, unknown>; model: string }> {
+  const cleanKey = params.apiKey.trim();
+  const isAqKey = cleanKey.startsWith('AQ.');
   const candidates = [
     ...new Set([
       (params.primaryModel || 'gemini-2.5-flash').trim(),
@@ -84,59 +86,80 @@ async function callGeminiWithFallback(params: {
     ]),
   ];
 
+  // Google 新版 AQ. 授权密钥必须通过 x-goog-api-key 请求头传递（同时兼容旧版 AIza Key）
+  // 若是 AQ. 密钥，依次尝试 Gemini Developer API 与 Vertex AI Express 端点
+  const buildEndpoints = (model: string): string[] => {
+    const encoded = encodeURIComponent(model);
+    const list = [
+      `https://generativelanguage.googleapis.com/v1beta/models/${encoded}:generateContent`,
+    ];
+    if (isAqKey) {
+      list.push(
+        `https://aiplatform.googleapis.com/v1/publishers/google/models/${encoded}:generateContent`,
+      );
+    }
+    return list;
+  };
+
   let lastError = 'Gemini 请求失败';
   for (let i = 0; i < candidates.length; i++) {
     const model = candidates[i];
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(params.apiKey.trim())}`;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), params.timeoutMs ?? 90000);
+    const endpoints = buildEndpoints(model);
 
-    try {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(params.body),
-        signal: controller.signal,
-      });
-      const text = await res.text();
-      let json: Record<string, unknown> = {};
+    for (const endpoint of endpoints) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), params.timeoutMs ?? 90000);
+
       try {
-        json = JSON.parse(text);
-      } catch {
-        // 忽略非 JSON
-      }
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': cleanKey,
+          },
+          body: JSON.stringify(params.body),
+          signal: controller.signal,
+        });
+        const text = await res.text();
+        let json: Record<string, unknown> = {};
+        try {
+          json = JSON.parse(text);
+        } catch {
+          // 忽略非 JSON
+        }
 
-      if (res.ok) {
-        return { json, model };
-      }
+        if (res.ok) {
+          return { json, model };
+        }
 
-      const errMsg =
-        ((json.error as Record<string, unknown> | undefined)?.message as string) ||
-        text.slice(0, 180) ||
-        `HTTP ${res.status}`;
+        const errMsg =
+          ((json.error as Record<string, unknown> | undefined)?.message as string) ||
+          text.slice(0, 180) ||
+          `HTTP ${res.status}`;
 
-      if (res.status === 400 || res.status === 401 || res.status === 403) {
-        throw new Error(`Gemini API 鉴权或参数错误 (${res.status})：${errMsg}`);
-      }
-      if (res.status === 429) {
-        lastError = 'Gemini 免费层触发瞬时限流 (429)，请稍候十几秒重试，或先用「复制上下文提问」兜底';
-      } else {
-        lastError = `Gemini 请求失败 (HTTP ${res.status})：${errMsg}`;
-      }
+        if (res.status === 400 || res.status === 401 || res.status === 403) {
+          lastError = `Gemini API 鉴权或参数错误 (${res.status})：${errMsg}`;
+          // 若当前还有下一个端点（例如 AQ. 密钥切换 Vertex AI 端点），继续尝试
+          continue;
+        }
+        if (res.status === 429) {
+          lastError = 'Gemini 免费层触发瞬时限流 (429)，请稍候十几秒重试，或先用「复制上下文提问」兜底';
+        } else {
+          lastError = `Gemini 请求失败 (HTTP ${res.status})：${errMsg}`;
+        }
 
-      if (![404, 429, 500, 503].includes(res.status)) {
-        throw new Error(lastError);
+        if (![404, 429, 500, 503].includes(res.status)) {
+          throw new Error(lastError);
+        }
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') {
+          lastError = '请求 Gemini API 超时，请检查网络或代理状态';
+        } else {
+          lastError = err instanceof Error ? err.message : String(err);
+        }
+      } finally {
+        clearTimeout(timer);
       }
-    } catch (err) {
-      if (err instanceof Error && err.name === 'AbortError') {
-        lastError = '请求 Gemini API 超时，请检查网络或代理状态';
-      } else if (err instanceof Error && err.message.includes('鉴权')) {
-        throw err;
-      } else {
-        lastError = err instanceof Error ? err.message : String(err);
-      }
-    } finally {
-      clearTimeout(timer);
     }
 
     if (i < candidates.length - 1) {
