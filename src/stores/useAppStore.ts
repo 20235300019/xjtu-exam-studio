@@ -1,0 +1,70 @@
+import { create } from 'zustand';
+import type { QuestionRecord } from '@/types';
+
+export type NavView =
+  | 'overview'
+  | 'daily'
+  | 'bank'
+  | 'builder'
+  | 'mistakes'
+  | 'knowledge'
+  | 'materials'
+  | 'library';
+
+interface ToastState {
+  message: string;
+  tone: 'info' | 'success' | 'error';
+}
+
+export interface AiAskRequest {
+  question?: QuestionRecord | null;
+  selectedText?: string;
+  scratchpadImageBase64?: string;
+}
+
+interface AppStoreState {
+  activeView: NavView;
+  activeCourseId: string;
+  selectedPlanId: string;
+  toast: ToastState | null;
+  isOnline: boolean;
+  aiAskRequest: AiAskRequest | null;
+  setActiveView: (view: NavView) => void;
+  setActiveCourseId: (courseId: string) => void;
+  setSelectedPlanId: (planId: string) => void;
+  jumpToPlan: (courseId: string, planId: string) => void;
+  openAskAi: (req: AiAskRequest) => void;
+  closeAskAi: () => void;
+  showToast: (message: string, tone?: ToastState['tone']) => void;
+  clearToast: () => void;
+  setOnline: (online: boolean) => void;
+}
+
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+
+export const useAppStore = create<AppStoreState>((set) => ({
+  activeView: 'overview',
+  activeCourseId: '',
+  selectedPlanId: '',
+  toast: null,
+  isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
+  aiAskRequest: null,
+
+  setActiveView: (activeView) => set({ activeView }),
+  setActiveCourseId: (activeCourseId) => set({ activeCourseId }),
+  setSelectedPlanId: (selectedPlanId) => set({ selectedPlanId }),
+  jumpToPlan: (courseId, planId) =>
+    set({ activeCourseId: courseId, selectedPlanId: planId, activeView: 'daily' }),
+  openAskAi: (aiAskRequest) => set({ aiAskRequest }),
+  closeAskAi: () => set({ aiAskRequest: null }),
+  showToast: (message, tone = 'info') => {
+    if (toastTimer) clearTimeout(toastTimer);
+    set({ toast: { message, tone } });
+    toastTimer = setTimeout(() => {
+      set({ toast: null });
+      toastTimer = null;
+    }, 3200);
+  },
+  clearToast: () => set({ toast: null }),
+  setOnline: (isOnline) => set({ isOnline }),
+}));

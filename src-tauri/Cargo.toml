@@ -1,0 +1,19 @@
+[package]
+name = "xjtu-exam-studio"
+version = "1.0.0"
+description = "离线优先、课程包与软件分离的全平台刷题与错题复盘软件"
+authors = ["XJTU Exam Studio Contributors"]
+license = "MIT"
+edition = "2021"
+
+[lib]
+name = "xjtu_exam_studio_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

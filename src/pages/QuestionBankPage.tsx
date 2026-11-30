@@ -1,0 +1,288 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { Search, ShoppingBasket } from 'lucide-react';
+import { QuestionCard } from '@/components/question/QuestionCard';
+import { useQuestionActions } from '@/hooks/useQuestionActions';
+import { db } from '@/storage';
+import { useAppStore } from '@/stores/useAppStore';
+import { useBasketStore } from '@/stores/useBasketStore';
+
+const PAGE_SIZE = 30;
+
+export function QuestionBankPage() {
+  const { activeCourseId, setActiveView } = useAppStore();
+  const { byCourse, clearCourse } = useBasketStore();
+
+  const [chapter, setChapter] = useState('all');
+  const [qType, setQType] = useState('all');
+  const [examType, setExamType] = useState('all');
+  const [difficulty, setDifficulty] = useState('all');
+  const [mastery, setMastery] = useState('all');
+  const [favoriteOnly, setFavoriteOnly] = useState(false);
+  const [keyword, setKeyword] = useState('');
+  const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
+
+  // 切换筛选条件或学科时重置分页
+  useEffect(() => {
+    setVisibleLimit(PAGE_SIZE);
+  }, [activeCourseId, chapter, qType, examType, difficulty, mastery, favoriteOnly, keyword]);
+
+  const course = useLiveQuery(
+    () => (activeCourseId ? db.courses.get(activeCourseId) : undefined),
+    [activeCourseId],
+  );
+  const chapters = useLiveQuery(
+    () => (activeCourseId ? db.chapters.where('course_id').equals(activeCourseId).sortBy('chapter_no') : []),
+    [activeCourseId],
+    [],
+  );
+  const questions = useLiveQuery(
+    () => (activeCourseId ? db.questions.where('course_id').equals(activeCourseId).toArray() : []),
+    [activeCourseId],
+    [],
+  );
+  const attemptsDesc = useLiveQuery(
+    async () => {
+      if (!activeCourseId) return [];
+      const list = await db.attempts.where('course_id').equals(activeCourseId).toArray();
+      return list.sort((a, b) => b.created_at.localeCompare(a.created_at));
+    },
+    [activeCourseId],
+    [],
+  );
+  const favorites = useLiveQuery(
+    () => (activeCourseId ? db.favorites.where('course_id').equals(activeCourseId).toArray() : []),
+    [activeCourseId],
+    [],
+  );
+
+  const favSet = useMemo(() => new Set(favorites.map((f) => f.question_id)), [favorites]);
+  const basketList = byCourse[activeCourseId] ?? [];
+
+  const {
+    latestMap,
+    basketSet,
+    handleRecordResult,
+    handleToggleFavorite,
+    handleToggleBasket,
+    openSimilar,
+    modals,
+  } = useQuestionActions({ course, questions, attemptsDesc, favoriteIds: favSet });
+
+  const filtered = useMemo(() => {
+    const kw = keyword.trim().toLowerCase();
+    const typeRank: Record<string, number> = {
+      tf: 1,
+      choice: 2,
+      multi_choice: 3,
+      fill: 4,
+      calc: 5,
+      proof: 6,
+    };
+
+    return questions
+      .filter((q) => {
+        if (chapter !== 'all' && String(q.chapter_no) !== chapter) return false;
+        if (qType !== 'all' && q.q_type !== qType) return false;
+        if (examType !== 'all' && q.exam_type !== examType) return false;
+        if (difficulty !== 'all' && String(q.difficulty) !== difficulty) return false;
+        if (favoriteOnly && !favSet.has(q.id)) return false;
+
+        if (mastery !== 'all') {
+          const latest = latestMap.get(q.id);
+          if (mastery === 'unattempted' && latest) return false;
+          if (mastery === 'correct' && latest?.result !== 'correct') return false;
+          if (mastery === 'issue' && (!latest || latest.result === 'correct')) return false;
+        }
+
+        if (kw) {
+          const hay = `${q.id} ${q.knowledge_point} ${q.source_detail} ${q.stem}`.toLowerCase();
+          if (!hay.includes(kw)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (a.chapter_no !== b.chapter_no) return a.chapter_no - b.chapter_no;
+        const tr = (typeRank[a.q_type] ?? 9) - (typeRank[b.q_type] ?? 9);
+        if (tr !== 0) return tr;
+        return a.difficulty - b.difficulty;
+      });
+  }, [
+    questions,
+    chapter,
+    qType,
+    examType,
+    difficulty,
+    mastery,
+    favoriteOnly,
+    keyword,
+    favSet,
+    latestMap,
+  ]);
+
+  if (!activeCourseId) {
+    return (
+      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+        请先导入课程包或载入演示包。
+      </div>
+    );
+  }
+
+  const visibleList = filtered.slice(0, visibleLimit);
+
+  return (
+    <div className="space-y-4">
+      {/* 试题篮浮条 */}
+      {basketList.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-900">
+          <span className="inline-flex items-center gap-2 font-semibold">
+            <ShoppingBasket className="h-4 w-4 text-violet-700" />
+            试题篮已选 {basketList.length} 题
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveView('builder')}
+              className="rounded-lg bg-violet-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-800"
+            >
+              去自由组卷生成 PDF
+            </button>
+            <button
+              type="button"
+              onClick={() => clearCourse(activeCourseId)}
+              className="rounded-lg border border-violet-300 bg-white px-3 py-1.5 text-xs font-semibold text-violet-700"
+            >
+              清空
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 筛选栏 */}
+      <div className="grid grid-cols-2 gap-2.5 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs md:grid-cols-7">
+        <div className="relative col-span-2">
+          <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            value={keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+            placeholder="搜索题干 / 考点 / 出处 / ID..."
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pr-3 pl-9 text-xs focus:border-blue-500 focus:bg-white focus:outline-none"
+          />
+        </div>
+
+        <select
+          value={chapter}
+          onChange={(e) => setChapter(e.target.value)}
+          className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs"
+        >
+          <option value="all">全部章节</option>
+          {chapters.map((c) => (
+            <option key={c.key} value={String(c.chapter_no)}>
+              第{c.chapter_no}章 · {c.title}
+            </option>
+          ))}
+        </select>
+
+        <select
+          value={qType}
+          onChange={(e) => setQType(e.target.value)}
+          className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs"
+        >
+          <option value="all">全部题型</option>
+          <option value="tf">判断题</option>
+          <option value="choice">选择题</option>
+          <option value="fill">填空题</option>
+          <option value="calc">计算/解答</option>
+          <option value="proof">证明题</option>
+        </select>
+
+        <select
+          value={examType}
+          onChange={(e) => setExamType(e.target.value)}
+          className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs"
+        >
+          <option value="all">期中+期末</option>
+          <option value="final">仅期末真题</option>
+          <option value="midterm">仅期中真题</option>
+        </select>
+
+        <select
+          value={difficulty}
+          onChange={(e) => setDifficulty(e.target.value)}
+          className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs"
+        >
+          <option value="all">全部难度</option>
+          <option value="1">1 · 基础</option>
+          <option value="2">2 · 中等</option>
+          <option value="3">3 · 提高</option>
+          <option value="4">4 · 压轴</option>
+        </select>
+
+        <select
+          value={mastery}
+          onChange={(e) => setMastery(e.target.value)}
+          className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs"
+        >
+          <option value="all">全部状态</option>
+          <option value="unattempted">未作答</option>
+          <option value="issue">有错题/卡顿</option>
+          <option value="correct">已掌握</option>
+        </select>
+
+        <div className="col-span-2 flex items-center justify-between pt-1 text-xs text-slate-500 md:col-span-7">
+          <span>
+            匹配 <b>{filtered.length}</b> / {questions.length} 题（当前展示 {visibleList.length} 题）
+          </span>
+          <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-slate-700">
+            <input
+              type="checkbox"
+              checked={favoriteOnly}
+              onChange={(e) => setFavoriteOnly(e.target.checked)}
+              className="rounded border-slate-300"
+            />
+            仅看 ⭐ 收藏好题
+          </label>
+        </div>
+      </div>
+
+      {/* 题目卡片 */}
+      <div className="space-y-4">
+        {visibleList.map((q, idx) => (
+          <QuestionCard
+            key={q.id}
+            question={q}
+            indexNo={idx + 1}
+            latestAttempt={latestMap.get(q.id)}
+            isFavorite={favSet.has(q.id)}
+            inBasket={basketSet.has(q.id)}
+            onRecordResult={(res) => handleRecordResult(q.id, res, null)}
+            onToggleFavorite={() => handleToggleFavorite(q.id)}
+            onToggleBasket={() => handleToggleBasket(q.id)}
+            onFindSimilar={() => openSimilar(q)}
+          />
+        ))}
+
+        {visibleList.length < filtered.length && (
+          <div className="text-center">
+            <button
+              type="button"
+              onClick={() => setVisibleLimit((v) => v + PAGE_SIZE)}
+              className="rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50"
+            >
+              加载更多（剩余 {filtered.length - visibleList.length} 题）
+            </button>
+          </div>
+        )}
+
+        {filtered.length === 0 && (
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
+            当前筛选条件下没有匹配的题目。
+          </div>
+        )}
+      </div>
+
+      {modals}
+    </div>
+  );
+}

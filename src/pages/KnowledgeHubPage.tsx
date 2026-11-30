@@ -1,0 +1,167 @@
+import { useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { Lightbulb, Sparkles, Trash2 } from 'lucide-react';
+import { RichText } from '@/components/math/RichText';
+import { db } from '@/storage';
+import { useAppStore } from '@/stores/useAppStore';
+
+export function KnowledgeHubPage() {
+  const { activeCourseId, showToast, openAskAi } = useAppStore();
+  const [tab, setTab] = useState<'cards' | 'qa'>('cards');
+  const [qaQuery, setQaQuery] = useState('');
+
+  const cards = useLiveQuery(
+    () => (activeCourseId ? db.knowledge_cards.where('course_id').equals(activeCourseId).sortBy('chapter_no') : []),
+    [activeCourseId],
+    [],
+  );
+  const qaNotes = useLiveQuery(
+    async () => {
+      if (!activeCourseId) return [];
+      const rows = await db.qa_notes.where('course_id').equals(activeCourseId).toArray();
+      return rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
+    },
+    [activeCourseId],
+    [],
+  );
+
+  const filteredNotes = qaQuery.trim()
+    ? qaNotes.filter((n) =>
+        `${n.user_question} ${n.ai_answer} ${n.question_id || ''}`
+          .toLowerCase()
+          .includes(qaQuery.trim().toLowerCase()),
+      )
+    : qaNotes;
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-xs">
+        <button
+          type="button"
+          onClick={() => setTab('cards')}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition ${
+            tab === 'cards' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Lightbulb className="h-3.5 w-3.5" />
+          知识点速查卡片 ({cards.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('qa')}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition ${
+            tab === 'qa' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Sparkles className="h-3.5 w-3.5" />
+          AI 疑难问答笔记 ({qaNotes.length})
+        </button>
+      </div>
+
+      {tab === 'cards' ? (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {cards.map((c) => (
+            <article
+              key={c.id}
+              className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
+            >
+              <div>
+                <span className="rounded-md bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-700">
+                  第 {c.chapter_no} 章 · {c.knowledge_point}
+                </span>
+                <h3 className="mt-2 text-base font-bold text-slate-900">{c.title}</h3>
+              </div>
+              {c.core_formulas && (
+                <div className="rounded-xl bg-slate-50 p-3 text-sm">
+                  <div className="mb-1 text-xs font-bold text-slate-500">核心公式与定理</div>
+                  <RichText text={c.core_formulas} />
+                </div>
+              )}
+              {c.pitfalls && (
+                <div className="rounded-xl bg-amber-50/70 p-3 text-sm">
+                  <div className="mb-1 text-xs font-bold text-amber-800">高频易错坑点</div>
+                  <RichText text={c.pitfalls} className="text-amber-950" />
+                </div>
+              )}
+              {c.templates && (
+                <div className="rounded-xl bg-emerald-50/70 p-3 text-sm">
+                  <div className="mb-1 text-xs font-bold text-emerald-800">标准解题套路</div>
+                  <RichText text={c.templates} className="text-emerald-950" />
+                </div>
+              )}
+            </article>
+          ))}
+          {cards.length === 0 && (
+            <div className="col-span-full rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
+              当前课程暂无速查卡片。
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+            <input
+              type="text"
+              value={qaQuery}
+              onChange={(e) => setQaQuery(e.target.value)}
+              placeholder="搜索已归档的 AI 问答笔记..."
+              className="w-full max-w-sm rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs focus:border-blue-500 focus:bg-white focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => openAskAi({})}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              向 AI 助教自由提问
+            </button>
+          </div>
+
+          {filteredNotes.map((note) => (
+            <article
+              key={note.id}
+              className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                <div className="flex items-center gap-2">
+                  {note.question_id && (
+                    <span className="rounded bg-violet-50 px-2 py-0.5 font-mono font-semibold text-violet-700">
+                      {note.question_id}
+                    </span>
+                  )}
+                  <span>{note.model_used || 'AI 助教'}</span>
+                  <span>· {note.created_at.slice(0, 16).replace('T', ' ')}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await db.qa_notes.delete(note.id);
+                    showToast('已删除该条问答笔记');
+                  }}
+                  className="text-slate-400 hover:text-rose-600"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              {note.selected_text && (
+                <blockquote className="border-l-2 border-indigo-300 bg-indigo-50/40 px-3 py-1.5 text-xs text-slate-600">
+                  划选片段：{note.selected_text}
+                </blockquote>
+              )}
+              <div className="rounded-xl bg-blue-50/70 p-3 text-sm font-semibold text-blue-950">
+                问：{note.user_question}
+              </div>
+              <RichText text={note.ai_answer} className="text-sm text-slate-800" />
+            </article>
+          ))}
+
+          {filteredNotes.length === 0 && (
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
+              当前课程暂无 AI 疑难问答笔记。导入旧库 `.examhub-backup` 后可立即查看你历史保存的笔记。
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,246 @@
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { computeNextReviewSchedule } from '@/core/spaced-review';
+import {
+  db,
+  getDeviceId,
+  loadScheduleProfile,
+  nowIso,
+  saveScheduleProfile,
+} from '@/storage';
+import { BackupBundleSchema, type BackupBundle, type ReviewScheduleRecord } from '@/types';
+
+export interface MergeBackupResult {
+  attemptsAdded: number;
+  favoritesMerged: number;
+  qaNotesAdded: number;
+  customPapersMerged: number;
+  planProgressMerged: number;
+  scheduleImported: boolean;
+}
+
+/** 导出当前设备全部个人学习进度为 .examhub-backup (ZIP)（默认脱敏不含 API Key/密码） */
+export async function exportPersonalBackupToBlob(): Promise<{
+  filename: string;
+  blob: Blob;
+  bundle: BackupBundle;
+}> {
+  const [
+    deviceId,
+    courses,
+    attempts,
+    favorites,
+    qaNotes,
+    customPapers,
+    planProgress,
+    reviewSchedules,
+    scheduleProfile,
+  ] = await Promise.all([
+    getDeviceId(),
+    db.courses.toArray(),
+    db.attempts.toArray(),
+    db.favorites.toArray(),
+    db.qa_notes.toArray(),
+    db.custom_papers.toArray(),
+    db.plan_progress.toArray(),
+    db.review_schedules.toArray(),
+    loadScheduleProfile(),
+  ]);
+
+  const exportedAt = nowIso();
+  const bundle: BackupBundle = {
+    meta: {
+      schema_version: '1.0',
+      device_id: deviceId,
+      exported_at: exportedAt,
+      installed_pack_ids: courses.map((c) => c.pack_id),
+    },
+    attempts,
+    favorites,
+    qa_notes: qaNotes,
+    custom_papers: customPapers,
+    plan_progress: planProgress,
+    review_schedules: reviewSchedules,
+    schedule_profile: scheduleProfile,
+  };
+
+  const files: Record<string, Uint8Array> = {
+    'meta.json': strToU8(JSON.stringify(bundle.meta, null, 2)),
+    'attempts.json': strToU8(JSON.stringify(bundle.attempts, null, 2)),
+    'favorites.json': strToU8(JSON.stringify(bundle.favorites, null, 2)),
+    'qa_notes.json': strToU8(JSON.stringify(bundle.qa_notes, null, 2)),
+    'custom_papers.json': strToU8(JSON.stringify(bundle.custom_papers, null, 2)),
+    'plan_progress.json': strToU8(JSON.stringify(bundle.plan_progress, null, 2)),
+    'review_schedules.json': strToU8(JSON.stringify(bundle.review_schedules, null, 2)),
+  };
+
+  if (bundle.schedule_profile) {
+    files['schedule_profile.json'] = strToU8(JSON.stringify(bundle.schedule_profile, null, 2));
+  }
+
+  const zipped = zipSync(files, { level: 6 });
+  const copy = new Uint8Array(zipped.byteLength);
+  copy.set(zipped);
+
+  const dateStamp = exportedAt.slice(0, 10);
+  return {
+    filename: `xjtu-exam-studio-${dateStamp}.examhub-backup`,
+    blob: new Blob([copy], { type: 'application/zip' }),
+    bundle,
+  };
+}
+
+function readZipJson<T>(entries: Record<string, Uint8Array>, name: string): T | undefined {
+  const key = Object.keys(entries).find((k) => k === name || k.endsWith(`/${name}`));
+  if (!key) return undefined;
+  return JSON.parse(strFromU8(entries[key])) as T;
+}
+
+/** 解析 .examhub-backup (ZIP) 或单文件 JSON 备份 */
+export async function parseBackupFile(file: File): Promise<BackupBundle> {
+  const buf = new Uint8Array(await file.arrayBuffer());
+  let raw: unknown;
+
+  if (file.name.toLowerCase().endsWith('.json')) {
+    raw = JSON.parse(strFromU8(buf));
+  } else {
+    try {
+      const entries = unzipSync(buf);
+      raw = {
+        meta: readZipJson(entries, 'meta.json'),
+        attempts: readZipJson(entries, 'attempts.json') ?? [],
+        favorites: readZipJson(entries, 'favorites.json') ?? [],
+        qa_notes: readZipJson(entries, 'qa_notes.json') ?? [],
+        custom_papers: readZipJson(entries, 'custom_papers.json') ?? [],
+        plan_progress: readZipJson(entries, 'plan_progress.json') ?? [],
+        review_schedules: readZipJson(entries, 'review_schedules.json') ?? [],
+        schedule_profile: readZipJson(entries, 'schedule_profile.json') ?? null,
+        settings_safe: readZipJson(entries, 'settings_safe.json'),
+      };
+    } catch {
+      raw = JSON.parse(strFromU8(buf));
+    }
+  }
+
+  return BackupBundleSchema.parse(raw);
+}
+
+/**
+ * 智能无冲突合并个人进度包（支持多端增量合并 & 幂等重导）
+ * - attempts / qa_notes：按 UUID 去重合并（保留两端的全部历史记录）
+ * - favorites / custom_papers / plan_progress / review_schedules：按 updated_at 较新者胜出
+ * - 若备份来自旧库没有 review_schedules，则按历史 attempts 自动回填遗忘曲线排期
+ */
+export async function mergeBackupBundle(bundle: BackupBundle): Promise<MergeBackupResult> {
+  let attemptsAdded = 0;
+  let favoritesMerged = 0;
+  let qaNotesAdded = 0;
+  let customPapersMerged = 0;
+  let planProgressMerged = 0;
+  let scheduleImported = false;
+
+  await db.transaction(
+    'rw',
+    [
+      db.attempts,
+      db.favorites,
+      db.qa_notes,
+      db.custom_papers,
+      db.plan_progress,
+      db.review_schedules,
+    ],
+    async () => {
+      // 1. 合并 attempts（按 UUID 去重）
+      const existingAttIds = new Set(await db.attempts.toCollection().primaryKeys());
+      const newAttempts = bundle.attempts.filter((a) => !existingAttIds.has(a.id));
+      if (newAttempts.length) {
+        await db.attempts.bulkPut(newAttempts);
+        attemptsAdded = newAttempts.length;
+      }
+
+      // 2. 合并 favorites（保留更新的时间戳）
+      for (const fav of bundle.favorites) {
+        const cur = await db.favorites.get(fav.question_id);
+        if (!cur || fav.updated_at >= cur.updated_at) {
+          await db.favorites.put(fav);
+          favoritesMerged++;
+        }
+      }
+
+      // 3. 合并 qa_notes（按 UUID 去重）
+      const existingQaIds = new Set(await db.qa_notes.toCollection().primaryKeys());
+      const newNotes = bundle.qa_notes.filter((n) => !existingQaIds.has(n.id));
+      if (newNotes.length) {
+        await db.qa_notes.bulkPut(newNotes);
+        qaNotesAdded = newNotes.length;
+      }
+
+      // 4. 合并 custom_papers
+      for (const cp of bundle.custom_papers) {
+        const cur = await db.custom_papers.get(cp.id);
+        if (!cur || cp.updated_at >= cur.updated_at) {
+          await db.custom_papers.put(cp);
+          customPapersMerged++;
+        }
+      }
+
+      // 5. 合并 plan_progress
+      for (const pp of bundle.plan_progress) {
+        const cur = await db.plan_progress.get(pp.plan_id);
+        if (!cur || pp.updated_at >= cur.updated_at) {
+          await db.plan_progress.put(pp);
+          planProgressMerged++;
+        }
+      }
+
+      // 6. 合并 review_schedules，若备份未带排期则基于历史 attempts 自动回填
+      if (bundle.review_schedules.length > 0) {
+        for (const rs of bundle.review_schedules) {
+          const cur = await db.review_schedules.get(rs.question_id);
+          if (!cur || rs.updated_at >= cur.updated_at) {
+            await db.review_schedules.put(rs);
+          }
+        }
+      } else if (newAttempts.length > 0) {
+        const sortedAsc = [...newAttempts].sort((a, b) =>
+          a.created_at.localeCompare(b.created_at),
+        );
+        const scheduleMap = new Map<string, ReviewScheduleRecord>();
+        for (const att of sortedAsc) {
+          const prev =
+            scheduleMap.get(att.question_id) ?? (await db.review_schedules.get(att.question_id));
+          const next = computeNextReviewSchedule(
+            att.question_id,
+            att.course_id,
+            att.result,
+            prev,
+            att.attempt_date,
+          );
+          scheduleMap.set(att.question_id, next);
+        }
+        await db.review_schedules.bulkPut([...scheduleMap.values()]);
+      }
+    },
+  );
+
+  if (bundle.schedule_profile) {
+    const existing = await loadScheduleProfile();
+    if (!existing || bundle.schedule_profile.updated_at >= existing.updated_at) {
+      await saveScheduleProfile(bundle.schedule_profile);
+      scheduleImported = true;
+    }
+  }
+
+  return {
+    attemptsAdded,
+    favoritesMerged,
+    qaNotesAdded,
+    customPapersMerged,
+    planProgressMerged,
+    scheduleImported,
+  };
+}
+
+export async function importBackupFromFile(file: File): Promise<MergeBackupResult> {
+  const bundle = await parseBackupFile(file);
+  return mergeBackupBundle(bundle);
+}

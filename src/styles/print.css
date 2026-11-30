@@ -1,0 +1,23 @@
+/* 离线 A4 矢量打印样式（适配 iPad Safari 共享到 GoodNotes 与桌面端导出） */
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm 15mm 16mm 15mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    font-size: 10.5pt;
+    line-height: 1.65;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

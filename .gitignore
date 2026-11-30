@@ -1,0 +1,22 @@
+# 依赖与构建产物
+node_modules/
+dist/
+dist-ssr/
+*.local
+src-tauri/target/
+src-tauri/gen/
+
+# 测试与缓存
+coverage/
+.vitest/
+
+# 用户私有课程包与个人备份（防止误提交版权真题或个人隐私）
+*.examhub
+*.examhub-backup
+tools/migrate-legacy-db/output/
+
+# 编辑器与系统文件
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json

@@ -1,0 +1,66 @@
+name: Release Desktop Installers (Windows .exe & macOS .dmg)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish-tauri:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            args: ''
+          - platform: macos-latest
+            args: '--target aarch64-apple-darwin'
+          - platform: macos-latest
+            args: '--target x86_64-apple-darwin'
+
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install frontend dependencies & test
+        run: |
+          npm ci
+          npm test
+
+      - name: Build Tauri desktop bundle & upload to GitHub Releases
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: v__VERSION__
+          releaseName: 'XJTU Exam Studio v__VERSION__'
+          releaseBody: |
+            ## XJTU Exam Studio 桌面端发行版
+
+            - **Windows**：下载 `*_x64-setup.exe` 双击安装（基于系统 WebView2，安装包仅 ~15 MB）。
+            - **macOS**：Apple Silicon (M1~M4) 下载 `*_aarch64.dmg`，Intel Mac 下载 `*_x64.dmg`。
+            - **iPad / 手机**：直接访问 GitHub Pages 网址 → 共享 →「添加到主屏幕」，断网 0ms 秒开。
+
+            > 本软件本体不含任何版权题库，安装后请在「课程包 & 设置」导入 `.examhub` 课程包。
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}
