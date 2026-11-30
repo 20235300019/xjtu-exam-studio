@@ -39,6 +39,20 @@ function buildParentDirUrl(settings: AppSettings): string | null {
   return proxy ? `${proxy}/proxy?url=${encodeURIComponent(dirUrl)}` : dirUrl;
 }
 
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = 15000,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * 坚果云 / 标准 WebDAV 一键双向无冲突云同步：
  * 1. 先 GET 拉取云端已有 .examhub-backup（404 视作首次同步）并与本地 UUID 无冲突合并
@@ -59,13 +73,18 @@ export async function syncWithWebDav(settings: AppSettings): Promise<WebDavSyncR
   // 1. 拉取并合并远端快照
   let getRes: Response;
   try {
-    getRes = await fetch(targetUrl, {
+    getRes = await fetchWithTimeout(targetUrl, {
       method: 'GET',
       headers: { Authorization: auth },
     });
   } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error(
+        '连接云同步超时（15 秒）。国内网络直连 *.workers.dev 容易被阻断，请确认设备代理状态，或先用「导出进度包」手动备份。',
+      );
+    }
     throw new Error(
-      `无法连接 WebDAV 服务器（大概率是浏览器跨域 CORS 限制，建议在下方填写你的 0 元 Cloudflare Worker 代理地址）：${err instanceof Error ? err.message : String(err)}`,
+      `无法连接 WebDAV 服务器（请检查 CF Worker 代理地址是否填写正确）：${err instanceof Error ? err.message : String(err)}`,
     );
   }
 
@@ -90,10 +109,14 @@ export async function syncWithWebDav(settings: AppSettings): Promise<WebDavSyncR
   const parentUrl = buildParentDirUrl(settings);
   if (parentUrl && !pulledFromRemote) {
     try {
-      await fetch(parentUrl, {
-        method: 'MKCOL',
-        headers: { Authorization: auth },
-      });
+      await fetchWithTimeout(
+        parentUrl,
+        {
+          method: 'MKCOL',
+          headers: { Authorization: auth },
+        },
+        10000,
+      );
     } catch {
       // 忽略目录已存在或部分服务商不支持 MKCOL
     }
@@ -101,14 +124,18 @@ export async function syncWithWebDav(settings: AppSettings): Promise<WebDavSyncR
 
   // 3. 打包合并后的完整本地进度并推送回云端
   const { blob } = await exportPersonalBackupToBlob();
-  const putRes = await fetch(targetUrl, {
-    method: 'PUT',
-    headers: {
-      Authorization: auth,
-      'Content-Type': 'application/octet-stream',
+  const putRes = await fetchWithTimeout(
+    targetUrl,
+    {
+      method: 'PUT',
+      headers: {
+        Authorization: auth,
+        'Content-Type': 'application/octet-stream',
+      },
+      body: blob,
     },
-    body: blob,
-  });
+    20000,
+  );
 
   if (!putRes.ok) {
     throw new Error(`推送云端同步包失败 (HTTP ${putRes.status})，请确认远程目录已创建且有写权限。`);
