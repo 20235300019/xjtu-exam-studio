@@ -1,5 +1,6 @@
 import katexCssText from 'katex/dist/katex.min.css?raw';
 import { renderRichTextToHtml } from '@/core/rich-text';
+import { useAppStore } from '@/stores/useAppStore';
 import type { InstalledCourseRecord, QuestionRecord, SectionTag } from '@/types';
 
 const TYPE_LABELS: Record<string, string> = {
@@ -46,13 +47,21 @@ export interface PrintablePaperOptions {
   items: PrintableQuestionItem[];
 }
 
+/** 生成规范化试卷文件名（不含扩展名），用于导出 PDF 的 document.title 与 HTML 下载命名 */
+export function buildPaperFileName(opts: PrintablePaperOptions): string {
+  const safeTitle = opts.title
+    .replace(/[\\/:*?"<>|]/g, '_')
+    .replace(/\s+/g, '_')
+    .slice(0, 48);
+  const suffix = opts.mode === 'solution' ? '含解析卷' : '纯净练习卷';
+  return `${opts.paperId}_${safeTitle}_${suffix}`;
+}
+
 /**
- * 构建完全自包含的离线 A4 高清矢量打印 HTML（内联 KaTeX 样式 + 同步渲染公式）
- * 适配场景：
- * 1. iPad PWA 离线打印 → 双指捏合放大预览图 → 共享到 GoodNotes（100% 矢量不糊）
- * 2. PC 浏览器 / Tauri 桌面端直接打印保存 PDF
+ * 构建试卷主体 HTML 片段（页头 + 避坑清单 + 逐题矢量 KaTeX 内容）
+ * 供当前页原生打印容器与独立 HTML 下载共用，避免重复排版逻辑
  */
-export function buildOfflinePrintableHtml(opts: PrintablePaperOptions): string {
+export function buildPrintablePaperContentHtml(opts: PrintablePaperOptions): string {
   const withSolutions = opts.mode === 'solution';
   const blindHideMeta = opts.blindHideMeta ?? true;
 
@@ -157,6 +166,34 @@ export function buildOfflinePrintableHtml(opts: PrintablePaperOptions): string {
 
   const modeBadge = withSolutions ? '参考答案与解析卷' : '纯净手写练习卷';
 
+  return `
+    <div class="paper-header">
+      <div class="paper-top">
+        <span>XJTU Exam Studio · ${escapeHtml(opts.course?.name || opts.subtitle || '离线试卷')}</span>
+        <span class="mode-pill ${withSolutions ? 'mode-pill-sol' : 'mode-pill-pure'}">${modeBadge}</span>
+      </div>
+      <h1 class="paper-title">${escapeHtml(opts.title)}</h1>
+      <div class="paper-meta">
+        <span>编号：<strong>${escapeHtml(opts.paperId)}</strong></span>
+        ${opts.chaptersCovered ? `<span>范围：${escapeHtml(opts.chaptersCovered)}</span>` : ''}
+        <span>题量：<strong>${opts.items.length} 题</strong></span>
+        ${opts.targetMinutes ? `<span>建议耗时：${opts.targetMinutes} 分钟</span>` : ''}
+        <span>日期 / 得分：________________</span>
+      </div>
+      ${opts.notes ? `<div class="paper-note">${renderRichTextToHtml(opts.notes)}</div>` : ''}
+    </div>
+    ${bodyHtml}
+  `;
+}
+
+/**
+ * 构建完全自包含的离线 A4 独立 HTML 文件（供单独「HTML」导出按钮使用）
+ */
+export function buildOfflinePrintableHtml(opts: PrintablePaperOptions): string {
+  const withSolutions = opts.mode === 'solution';
+  const modeBadge = withSolutions ? '参考答案与解析卷' : '纯净手写练习卷';
+  const contentHtml = buildPrintablePaperContentHtml(opts);
+
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -165,7 +202,7 @@ export function buildOfflinePrintableHtml(opts: PrintablePaperOptions): string {
   <title>${escapeHtml(opts.paperId)} ${escapeHtml(opts.title)} - ${modeBadge}</title>
   <style>${katexCssText}</style>
   <style>
-    @page { size: A4; margin: 14mm 15mm 16mm 15mm; }
+    @page { size: A4 portrait; margin: 12mm; }
     * { box-sizing: border-box; }
     body {
       margin: 0;
@@ -216,13 +253,13 @@ export function buildOfflinePrintableHtml(opts: PrintablePaperOptions): string {
       color: #475569;
     }
     .mode-pill {
-      background: ${withSolutions ? '#dcfce7' : '#dbeafe'};
-      color: ${withSolutions ? '#166534' : '#1d4ed8'};
       padding: 2px 9px;
       border-radius: 999px;
       font-weight: 700;
       font-size: 8.5pt;
     }
+    .mode-pill-pure { background: #dbeafe; color: #1d4ed8; }
+    .mode-pill-sol { background: #dcfce7; color: #166534; }
     .paper-title {
       margin: 6px 0 8px;
       font-size: 15pt;
@@ -344,91 +381,29 @@ export function buildOfflinePrintableHtml(opts: PrintablePaperOptions): string {
     <span>📄 离线高清矢量打印视图（iPad 点打印后双指放大预览图 → 共享到 GoodNotes）</span>
     <button onclick="window.print()">🖨️ 打印 / 保存为 PDF</button>
   </div>
-  <div class="paper-header">
-    <div class="paper-top">
-      <span>XJTU Exam Studio · ${escapeHtml(opts.course?.name || opts.subtitle || '离线试卷')}</span>
-      <span class="mode-pill">${modeBadge}</span>
-    </div>
-    <h1 class="paper-title">${escapeHtml(opts.title)}</h1>
-    <div class="paper-meta">
-      <span>编号：<strong>${escapeHtml(opts.paperId)}</strong></span>
-      ${opts.chaptersCovered ? `<span>范围：${escapeHtml(opts.chaptersCovered)}</span>` : ''}
-      <span>题量：<strong>${opts.items.length} 题</strong></span>
-      ${opts.targetMinutes ? `<span>建议耗时：${opts.targetMinutes} 分钟</span>` : ''}
-      <span>日期 / 得分：________________</span>
-    </div>
-    ${opts.notes ? `<div class="paper-note">${renderRichTextToHtml(opts.notes)}</div>` : ''}
-  </div>
-  ${bodyHtml}
+  ${contentHtml}
 </body>
 </html>`;
 }
 
 /**
- * 唤起页内离线矢量打印（采用隐藏 iframe 渲染，兼容 iPad 主屏幕 PWA 模式，避免 window.open 空白页）
- * 打印触发失败时自动回退为下载离线单文件 HTML 试卷
+ * 唤起当前页原生矢量打印（写入打印状态 → 顶层 PrintPaperOverlay 渲染并调用 window.print()）
+ * 适配 iPadOS 16+ Standalone PWA，不再创建隐藏 iframe、不弹窗、不降级下载 HTML
  */
 export function openOfflinePrintPaper(opts: PrintablePaperOptions): boolean {
-  try {
-    const html = buildOfflinePrintableHtml(opts);
-    const existing = document.getElementById('xjtu-offline-print-frame');
-    if (existing) existing.remove();
-
-    const iframe = document.createElement('iframe');
-    iframe.id = 'xjtu-offline-print-frame';
-    iframe.setAttribute('aria-hidden', 'true');
-    iframe.style.cssText =
-      'position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0;pointer-events:none;';
-    document.body.appendChild(iframe);
-
-    const frameDoc = iframe.contentDocument || iframe.contentWindow?.document;
-    const frameWin = iframe.contentWindow;
-    if (!frameDoc || !frameWin) {
-      iframe.remove();
-      downloadStandaloneHtmlPaper(opts);
-      return false;
-    }
-
-    frameDoc.open();
-    frameDoc.write(html);
-    frameDoc.close();
-
-    const cleanup = () => {
-      setTimeout(() => {
-        if (iframe.parentNode) iframe.remove();
-      }, 1500);
-    };
-
-    frameWin.addEventListener('afterprint', cleanup, { once: true });
-    setTimeout(() => {
-      try {
-        frameWin.focus();
-        frameWin.print();
-      } catch {
-        downloadStandaloneHtmlPaper(opts);
-      } finally {
-        setTimeout(() => {
-          if (iframe.parentNode) iframe.remove();
-        }, 60_000);
-      }
-    }, 280);
-    return true;
-  } catch {
-    downloadStandaloneHtmlPaper(opts);
-    return false;
-  }
+  useAppStore.getState().setPrintPaperOptions(opts);
+  return true;
 }
 
 /** 导出独立离线 HTML 试卷文件（100% 不依赖弹窗权限，随时离线打开或打印） */
 export function downloadStandaloneHtmlPaper(opts: PrintablePaperOptions): void {
   const html = buildOfflinePrintableHtml(opts);
-  const safeTitle = opts.title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 42);
-  const suffix = opts.mode === 'solution' ? '含解析卷' : '纯净练习卷';
+  const fileName = buildPaperFileName(opts);
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${opts.paperId}_${safeTitle}_${suffix}.html`;
+  a.download = `${fileName}.html`;
   a.click();
   URL.revokeObjectURL(url);
 }

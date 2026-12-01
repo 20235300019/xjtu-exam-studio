@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { PrintablePaperOptions } from '@/services/pdf-exporter';
 import type { QuestionRecord } from '@/types';
 
 export type NavView =
@@ -29,12 +30,14 @@ interface AppStoreState {
   toast: ToastState | null;
   isOnline: boolean;
   aiAskRequest: AiAskRequest | null;
+  printPaperOptions: PrintablePaperOptions | null;
   setActiveView: (view: NavView) => void;
   setActiveCourseId: (courseId: string) => void;
   setSelectedPlanId: (planId: string) => void;
   jumpToPlan: (courseId: string, planId: string) => void;
   openAskAi: (req: AiAskRequest) => void;
   closeAskAi: () => void;
+  setPrintPaperOptions: (opts: PrintablePaperOptions | null) => void;
   showToast: (message: string, tone?: ToastState['tone']) => void;
   clearToast: () => void;
   setOnline: (online: boolean) => void;
@@ -49,6 +52,7 @@ export const useAppStore = create<AppStoreState>((set) => ({
   toast: null,
   isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
   aiAskRequest: null,
+  printPaperOptions: null,
 
   setActiveView: (activeView) => set({ activeView }),
   setActiveCourseId: (activeCourseId) => set({ activeCourseId }),
@@ -57,6 +61,7 @@ export const useAppStore = create<AppStoreState>((set) => ({
     set({ activeCourseId: courseId, selectedPlanId: planId, activeView: 'daily' }),
   openAskAi: (aiAskRequest) => set({ aiAskRequest }),
   closeAskAi: () => set({ aiAskRequest: null }),
+  setPrintPaperOptions: (printPaperOptions) => set({ printPaperOptions }),
   showToast: (message, tone = 'info') => {
     if (toastTimer) clearTimeout(toastTimer);
     set({ toast: { message, tone } });

@@ -1,15 +1,24 @@
-/* 离线 A4 矢量打印样式（适配 iPad Safari 共享到 GoodNotes 与桌面端导出） */
+/* 离线 A4 矢量打印样式（适配 iPadOS Standalone PWA 原生打印共享到 GoodNotes 与桌面端导出） */
 @media print {
   @page {
-    size: A4;
-    margin: 14mm 15mm 16mm 15mm;
+    size: A4 portrait;
+    margin: 12mm;
   }
 
-  body {
+  html,
+  body,
+  #root {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
     background: #ffffff !important;
     color: #0f172a !important;
     font-size: 10.5pt;
     line-height: 1.65;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 
   .no-print {
@@ -19,5 +28,252 @@
   .print-avoid-break {
     break-inside: avoid;
     page-break-inside: avoid;
+  }
+
+  .print-paper-root {
+    width: 100%;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: #0f172a;
+    font-size: 10.5pt;
+    line-height: 1.65;
+    background: #ffffff;
+  }
+
+  .print-paper-root * {
+    box-sizing: border-box;
+  }
+
+  .print-paper-root .paper-header {
+    border-bottom: 2px solid #1e3a8a;
+    padding-bottom: 10px;
+    margin-bottom: 14px;
+  }
+
+  .print-paper-root .paper-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 9pt;
+    color: #475569;
+  }
+
+  .print-paper-root .mode-pill {
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-weight: 700;
+    font-size: 8.5pt;
+  }
+
+  .print-paper-root .mode-pill-pure {
+    background: #dbeafe;
+    color: #1d4ed8;
+  }
+
+  .print-paper-root .mode-pill-sol {
+    background: #dcfce7;
+    color: #166534;
+  }
+
+  .print-paper-root .paper-title {
+    margin: 6px 0 8px;
+    font-size: 15pt;
+    font-weight: 700;
+    text-align: center;
+  }
+
+  .print-paper-root .paper-meta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 14px;
+    font-size: 9pt;
+    color: #334155;
+  }
+
+  .print-paper-root .paper-note {
+    margin-top: 8px;
+    padding: 6px 10px;
+    background: #f8fafc;
+    border-left: 3px solid #2563eb;
+    font-size: 9pt;
+    color: #334155;
+  }
+
+  .print-paper-root .pitfall-box {
+    margin: 12px 0 14px;
+    padding: 10px 12px;
+    border: 1px solid #fde68a;
+    background: #fffbeb;
+    border-radius: 8px;
+    font-size: 9pt;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-paper-root .pitfall-title {
+    font-weight: 700;
+    color: #92400e;
+    margin-bottom: 6px;
+  }
+
+  .print-paper-root .pitfall-row {
+    margin: 4px 0;
+  }
+
+  .print-paper-root .pitfall-chip {
+    display: inline-block;
+    padding: 1px 7px;
+    margin: 2px 3px 2px 0;
+    border-radius: 999px;
+    background: #fef3c7;
+    color: #92400e;
+    font-size: 8.5pt;
+  }
+
+  .print-paper-root .section-title {
+    margin: 14px 0 8px;
+    padding: 4px 10px;
+    background: #f1f5f9;
+    border-left: 4px solid #1d4ed8;
+    font-weight: 700;
+    font-size: 10.5pt;
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .print-paper-root .q-item {
+    padding: 10px 0 12px;
+    border-bottom: 1px dashed #cbd5e1;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-paper-root .q-item:last-child {
+    border-bottom: none;
+  }
+
+  .print-paper-root .q-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+    font-size: 8.5pt;
+  }
+
+  .print-paper-root .q-num {
+    font-weight: 700;
+    font-size: 10pt;
+    color: #1d4ed8;
+  }
+
+  .print-paper-root .tag {
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-weight: 600;
+  }
+
+  .print-paper-root .tag-type {
+    background: #eff6ff;
+    color: #1d4ed8;
+  }
+
+  .print-paper-root .tag-src {
+    background: #f5f3ff;
+    color: #6d28d9;
+  }
+
+  .print-paper-root .tag-kp {
+    background: #f3f4f6;
+    color: #374151;
+  }
+
+  .print-paper-root .tag-blind {
+    background: #fef3c7;
+    color: #92400e;
+  }
+
+  .print-paper-root .tag-extra {
+    background: #fee2e2;
+    color: #b91c1c;
+  }
+
+  .print-paper-root .q-id {
+    margin-left: auto;
+    font-family: Consolas, monospace;
+    color: #94a3b8;
+    font-size: 8pt;
+  }
+
+  .print-paper-root .options-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 12px;
+    margin-top: 8px;
+  }
+
+  .print-paper-root .opt-item {
+    padding: 4px 8px;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    font-size: 9.8pt;
+  }
+
+  .print-paper-root .workspace {
+    margin-top: 8px;
+    border: 1px dashed #cbd5e1;
+    border-radius: 6px;
+    padding: 6px 10px;
+  }
+
+  .print-paper-root .ws-hint {
+    font-size: 8.5pt;
+    color: #94a3b8;
+  }
+
+  .print-paper-root .ws-fill {
+    min-height: 36px;
+  }
+
+  .print-paper-root .ws-calc {
+    min-height: 170px;
+  }
+
+  .print-paper-root .ws-proof {
+    min-height: 195px;
+  }
+
+  .print-paper-root .solution-box {
+    margin-top: 8px;
+    padding: 8px 12px;
+    background: #f0fdf4;
+    border: 1px solid #bbf7d0;
+    border-radius: 6px;
+    font-size: 9.5pt;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-paper-root .sol-ans {
+    color: #166534;
+    margin-bottom: 4px;
+  }
+
+  .print-paper-root .sol-body {
+    color: #1f2937;
+  }
+
+  .print-paper-root pre {
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-family: Consolas, monospace;
+    font-size: 9pt;
+    white-space: pre-wrap;
+  }
+
+  .print-paper-root .katex {
+    font-size: 1.02em;
   }
 }

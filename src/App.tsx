@@ -4,6 +4,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import { ErrorBoundary } from '@/components/layout/ErrorBoundary';
 import { AskAiModal } from '@/components/modals/AskAiModal';
 import { SelectionPopover } from '@/components/modals/SelectionPopover';
+import { PrintPaperOverlay } from '@/components/print/PrintPaperOverlay';
 import { OverviewPage } from '@/pages/OverviewPage';
 import { DailyPracticePage } from '@/pages/DailyPracticePage';
 import { QuestionBankPage } from '@/pages/QuestionBankPage';
@@ -69,24 +70,31 @@ export function App() {
   };
 
   return (
-    <AppShell courses={courses}>
-      <ErrorBoundary>{renderPage()}</ErrorBoundary>
+    <>
+      <div className="print:hidden">
+        <AppShell courses={courses}>
+          <ErrorBoundary>{renderPage()}</ErrorBoundary>
 
-      {/* 全局划词「✨ 问 AI」浮动快捷条 */}
-      <SelectionPopover
-        onAskAi={({ selectedText, question }) => openAskAi({ selectedText, question })}
-      />
+          {/* 全局划词「✨ 问 AI」浮动快捷条 */}
+          <SelectionPopover
+            onAskAi={({ selectedText, question }) => openAskAi({ selectedText, question })}
+          />
 
-      {/* 全局 AI 助教问答弹窗（支持划词 / 整题 / Apple Pencil 草稿识图） */}
-      <AskAiModal
-        open={Boolean(aiAskRequest)}
-        courseId={aiAskRequest?.question?.course_id || activeCourse?.id || 'general'}
-        courseName={activeCourse?.name || '期末复习'}
-        question={aiAskRequest?.question}
-        selectedText={aiAskRequest?.selectedText}
-        scratchpadImageBase64={aiAskRequest?.scratchpadImageBase64}
-        onClose={closeAskAi}
-      />
-    </AppShell>
+          {/* 全局 AI 助教问答弹窗（支持划词 / 整题 / Apple Pencil 草稿识图） */}
+          <AskAiModal
+            open={Boolean(aiAskRequest)}
+            courseId={aiAskRequest?.question?.course_id || activeCourse?.id || 'general'}
+            courseName={activeCourse?.name || '期末复习'}
+            question={aiAskRequest?.question}
+            selectedText={aiAskRequest?.selectedText}
+            scratchpadImageBase64={aiAskRequest?.scratchpadImageBase64}
+            onClose={closeAskAi}
+          />
+        </AppShell>
+      </div>
+
+      {/* 当前页专用矢量打印容器（仅在 @media print 时显示） */}
+      <PrintPaperOverlay />
+    </>
   );
 }
