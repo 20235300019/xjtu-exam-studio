@@ -5,3 +5,4 @@ export * from './paper-builder';
 export * from './weekend-refresher';
 export * from './plan-detector';
 export * from './rich-text';
+export * from './study-scheduler';

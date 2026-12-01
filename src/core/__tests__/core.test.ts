@@ -3,12 +3,17 @@ import path from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import {
+  buildNextWeekSpreadUpdates,
+  buildWeekendMergedList,
+  computeCoursePressureStats,
   computeMistakeSeverity,
   computeNextReviewSchedule,
   detectPlanFromFilename,
+  filterItemsByEnergyTier,
   findSimilarQuestions,
   generateCustomPaper,
   renderRichTextToHtml,
+  resolveTargetWeekendPlanId,
 } from '@/core';
 import { DEMO_COURSE_PACK } from '@/services/demo-pack';
 import { buildCopyableContextPrompt } from '@/services/ai-client';
@@ -165,5 +170,134 @@ describe('核心算法与课程包规范单测', () => {
     expect(prompt).toContain('DEMO-C1-01');
     expect(prompt).toContain('|2A| = 2^2|A|');
     expect(formatBytes(2048)).toBe('2.0 KB');
+  });
+
+  it('每日电量档位过滤、顺延调度、周末合并与压力计算正常工作', () => {
+    const qs: QuestionRecord[] = DEMO_COURSE_PACK.questions.map((q) => ({
+      ...q,
+      course_id: 'demo-math',
+    }));
+    const entries = qs.map((question) => ({ question, sectionTag: 'main' as const }));
+    const minEntries = filterItemsByEnergyTier(entries, 'minimum');
+    expect(minEntries.length).toBeGreaterThan(0);
+    expect(
+      minEntries.every((e) => e.question.frequency >= 4 || e.question.difficulty === 1),
+    ).toBe(true);
+
+    const w1d1: StudyPlanRecord = {
+      id: 'DEMO-W1-D1',
+      course_id: 'demo-math',
+      week_no: 1,
+      day_slot: 'D1',
+      day_label: '第1周 · Day 1',
+      title: '第1天练习',
+      plan_type: 'weekday_drill',
+      target_minutes: 30,
+      chapters_covered: '第1章',
+      notes: '',
+      items: qs.slice(0, 3).map((q) => ({ question_id: q.id, section_tag: 'main' })),
+    };
+    const w1we: StudyPlanRecord = {
+      ...w1d1,
+      id: 'DEMO-W1-WE',
+      day_slot: 'WE',
+      day_label: '第1周 · 周末',
+      plan_type: 'weekend_review',
+      items: [{ question_id: qs[4].id, section_tag: 'blind_mix' }],
+    };
+    const w2d1: StudyPlanRecord = {
+      ...w1d1,
+      id: 'DEMO-W2-D1',
+      week_no: 2,
+      day_slot: 'D1',
+      day_label: '第2周 · Day 1',
+    };
+    const w2d2: StudyPlanRecord = {
+      ...w1d1,
+      id: 'DEMO-W2-D2',
+      week_no: 2,
+      day_slot: 'D2',
+      day_label: '第2周 · Day 2',
+    };
+    const plans = [w1d1, w1we, w2d1, w2d2];
+
+    expect(resolveTargetWeekendPlanId(w1d1, plans)).toBe('DEMO-W1-WE');
+
+    const merged = buildWeekendMergedList({
+      weekendPlan: w1we,
+      coursePlans: plans,
+      baseItems: w1we.items,
+      allQuestions: qs,
+      attemptsDesc: [
+        {
+          id: 'att-1',
+          question_id: qs[0].id,
+          course_id: 'demo-math',
+          plan_id: 'DEMO-W1-D1',
+          attempt_date: '2026-12-01',
+          result: 'partial',
+          score_ratio: 0.55,
+          error_tags: [],
+          feedback: '',
+          user_answer_summary: '',
+          pdf_ref: '',
+          created_at: '2026-12-01T10:00:00Z',
+          updated_at: '2026-12-01T10:00:00Z',
+        },
+      ],
+      deferredTasks: [
+        {
+          question_id: qs[1].id,
+          from_day: 'DEMO-W1-D1',
+          target_day: 'DEMO-W1-WE',
+          course_id: 'demo-math',
+          created_at: '2026-12-01T10:05:00Z',
+          updated_at: '2026-12-01T10:05:00Z',
+          deleted_at: null,
+        },
+      ],
+    });
+    expect(merged.map((m) => m.question.id)).toEqual([qs[0].id, qs[1].id, qs[4].id]);
+    expect(merged[0].originBucket).toBe('week_mistake');
+    expect(merged[1].originBucket).toBe('deferred_in');
+
+    const spread = buildNextWeekSpreadUpdates({
+      currentPlan: w1we,
+      coursePlans: plans,
+      questionIds: [qs[1].id, qs[2].id, qs[3].id],
+    });
+    expect(spread?.nextWeekNo).toBe(2);
+    expect(spread?.updates.map((u) => u.targetDay)).toEqual([
+      'DEMO-W2-D1',
+      'DEMO-W2-D2',
+      'DEMO-W2-D1',
+    ]);
+
+    const pressure = computeCoursePressureStats({
+      questions: qs,
+      plans,
+      latestMap: new Map(),
+      deferredTasks: [
+        {
+          question_id: qs[1].id,
+          from_day: 'DEMO-W1-D1',
+          target_day: 'DEMO-W1-WE',
+          course_id: 'demo-math',
+          created_at: '',
+          updated_at: '',
+          deleted_at: null,
+        },
+      ],
+      today: new Date('2026-12-01T12:00:00Z'),
+    });
+    expect(pressure.unattemptedCount).toBe(5);
+    expect(pressure.deferredPendingCount).toBe(1);
+    expect(pressure.daysRemaining).toBeGreaterThan(0);
+
+    const parsedBackup = BackupBundleSchema.parse({
+      meta: { device_id: 'dev-1', exported_at: '2026-12-01T12:00:00Z' },
+      deferred_tasks: [{ question_id: 'Q1', from_day: 'W1-D1', target_day: 'W1-WE' }],
+    });
+    expect(parsedBackup.deferred_tasks).toHaveLength(1);
   });
 });

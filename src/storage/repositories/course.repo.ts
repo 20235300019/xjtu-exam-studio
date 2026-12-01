@@ -160,6 +160,7 @@ export async function uninstallCoursePack(
       db.custom_papers,
       db.plan_progress,
       db.review_schedules,
+      db.deferred_tasks,
     ],
     async () => {
       await db.courses.delete(courseId);
@@ -181,6 +182,7 @@ export async function uninstallCoursePack(
         await db.custom_papers.where('course_id').equals(courseId).delete();
         await db.plan_progress.where('course_id').equals(courseId).delete();
         await db.review_schedules.where('course_id').equals(courseId).delete();
+        await db.deferred_tasks.where('course_id').equals(courseId).delete();
       }
     },
   );

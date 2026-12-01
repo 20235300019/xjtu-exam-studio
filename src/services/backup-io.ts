@@ -15,6 +15,7 @@ export interface MergeBackupResult {
   qaNotesAdded: number;
   customPapersMerged: number;
   planProgressMerged: number;
+  deferredTasksMerged: number;
   scheduleImported: boolean;
 }
 
@@ -33,6 +34,7 @@ export async function exportPersonalBackupToBlob(): Promise<{
     customPapers,
     planProgress,
     reviewSchedules,
+    deferredTasks,
     scheduleProfile,
   ] = await Promise.all([
     getDeviceId(),
@@ -43,6 +45,7 @@ export async function exportPersonalBackupToBlob(): Promise<{
     db.custom_papers.toArray(),
     db.plan_progress.toArray(),
     db.review_schedules.toArray(),
+    db.deferred_tasks.toArray(),
     loadScheduleProfile(),
   ]);
 
@@ -60,6 +63,7 @@ export async function exportPersonalBackupToBlob(): Promise<{
     custom_papers: customPapers,
     plan_progress: planProgress,
     review_schedules: reviewSchedules,
+    deferred_tasks: deferredTasks,
     schedule_profile: scheduleProfile,
   };
 
@@ -71,6 +75,7 @@ export async function exportPersonalBackupToBlob(): Promise<{
     'custom_papers.json': strToU8(JSON.stringify(bundle.custom_papers, null, 2)),
     'plan_progress.json': strToU8(JSON.stringify(bundle.plan_progress, null, 2)),
     'review_schedules.json': strToU8(JSON.stringify(bundle.review_schedules, null, 2)),
+    'deferred_tasks.json': strToU8(JSON.stringify(bundle.deferred_tasks, null, 2)),
   };
 
   if (bundle.schedule_profile) {
@@ -113,6 +118,7 @@ export async function parseBackupFile(file: File): Promise<BackupBundle> {
         custom_papers: readZipJson(entries, 'custom_papers.json') ?? [],
         plan_progress: readZipJson(entries, 'plan_progress.json') ?? [],
         review_schedules: readZipJson(entries, 'review_schedules.json') ?? [],
+        deferred_tasks: readZipJson(entries, 'deferred_tasks.json') ?? [],
         schedule_profile: readZipJson(entries, 'schedule_profile.json') ?? null,
         settings_safe: readZipJson(entries, 'settings_safe.json'),
       };
@@ -127,7 +133,7 @@ export async function parseBackupFile(file: File): Promise<BackupBundle> {
 /**
  * 智能无冲突合并个人进度包（支持多端增量合并 & 幂等重导）
  * - attempts / qa_notes：按 UUID 去重合并（保留两端的全部历史记录）
- * - favorites / custom_papers / plan_progress / review_schedules：按 updated_at 较新者胜出
+ * - favorites / custom_papers / plan_progress / review_schedules / deferred_tasks：按 updated_at 较新者胜出
  * - 若备份来自旧库没有 review_schedules，则按历史 attempts 自动回填遗忘曲线排期
  */
 export async function mergeBackupBundle(bundle: BackupBundle): Promise<MergeBackupResult> {
@@ -136,6 +142,7 @@ export async function mergeBackupBundle(bundle: BackupBundle): Promise<MergeBack
   let qaNotesAdded = 0;
   let customPapersMerged = 0;
   let planProgressMerged = 0;
+  let deferredTasksMerged = 0;
   let scheduleImported = false;
 
   await db.transaction(
@@ -147,6 +154,7 @@ export async function mergeBackupBundle(bundle: BackupBundle): Promise<MergeBack
       db.custom_papers,
       db.plan_progress,
       db.review_schedules,
+      db.deferred_tasks,
     ],
     async () => {
       // 1. 合并 attempts（按 UUID 去重）
@@ -222,6 +230,15 @@ export async function mergeBackupBundle(bundle: BackupBundle): Promise<MergeBack
         }
         await db.review_schedules.bulkPut([...scheduleMap.values()]);
       }
+
+      // 7. 合并 deferred_tasks（按 updated_at 最新者胜出，支持跨端软删除与转池同步）
+      for (const dt of bundle.deferred_tasks) {
+        const cur = await db.deferred_tasks.get(dt.question_id);
+        if (!cur || dt.updated_at >= cur.updated_at) {
+          await db.deferred_tasks.put(dt);
+          deferredTasksMerged++;
+        }
+      }
     },
   );
 
@@ -239,6 +256,7 @@ export async function mergeBackupBundle(bundle: BackupBundle): Promise<MergeBack
     qaNotesAdded,
     customPapersMerged,
     planProgressMerged,
+    deferredTasksMerged,
     scheduleImported,
   };
 }

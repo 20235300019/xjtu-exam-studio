@@ -5,6 +5,7 @@ import type {
   ChapterRecord,
   CustomPaperRecord,
   DailyGuideRecord,
+  DeferredTaskRecord,
   FavoriteRecord,
   InstalledCourseRecord,
   KnowledgeCardRecord,
@@ -42,6 +43,7 @@ export class ExamStudioDB extends Dexie {
   custom_papers!: EntityTable<CustomPaperRecord, 'id'>;
   plan_progress!: EntityTable<PlanProgressRecord, 'plan_id'>;
   review_schedules!: EntityTable<ReviewScheduleRecord, 'question_id'>;
+  deferred_tasks!: EntityTable<DeferredTaskRecord, 'question_id'>;
   submissions!: EntityTable<SubmissionRecord, 'id'>;
   blobs!: EntityTable<BlobAssetRecord, 'key'>;
   kv_settings!: EntityTable<KvSettingEntry, 'key'>;
@@ -49,7 +51,7 @@ export class ExamStudioDB extends Dexie {
   constructor(name = 'xjtu_exam_studio_v1') {
     super(name);
 
-    this.version(1).stores({
+    const v1Stores = {
       courses: 'id, pack_id',
       chapters: 'key, course_id, [course_id+chapter_no]',
       questions:
@@ -67,6 +69,12 @@ export class ExamStudioDB extends Dexie {
       submissions: 'id, plan_id, course_id, created_at',
       blobs: 'key, kind, course_id',
       kv_settings: 'key',
+    };
+
+    this.version(1).stores(v1Stores);
+    this.version(2).stores({
+      ...v1Stores,
+      deferred_tasks: 'question_id, course_id, from_day, target_day',
     });
   }
 }

@@ -91,6 +91,18 @@ export const ReviewScheduleRecordSchema = z.object({
 });
 export type ReviewScheduleRecord = z.infer<typeof ReviewScheduleRecordSchema>;
 
+/** 顺延至周末/后续缓冲池的任务记录（支持 deleted_at 软删除与多端合并） */
+export const DeferredTaskRecordSchema = z.object({
+  question_id: z.string().min(1),
+  from_day: z.string().min(1),
+  target_day: z.string().min(1),
+  course_id: z.string().default(''),
+  created_at: z.string().default(''),
+  updated_at: z.string().default(''),
+  deleted_at: z.string().nullable().optional().default(null),
+});
+export type DeferredTaskRecord = z.infer<typeof DeferredTaskRecordSchema>;
+
 /** 手写 PDF 提交记录（二进制文件本体存在 blobs 表） */
 export const SubmissionRecordSchema = z.object({
   id: z.string().min(1),
@@ -158,6 +170,7 @@ export const BackupBundleSchema = z.object({
   custom_papers: z.array(CustomPaperRecordSchema).default([]),
   plan_progress: z.array(PlanProgressRecordSchema).default([]),
   review_schedules: z.array(ReviewScheduleRecordSchema).default([]),
+  deferred_tasks: z.array(DeferredTaskRecordSchema).default([]),
   schedule_profile: ScheduleProfileSchema.nullable().optional(),
   settings_safe: z.record(z.unknown()).optional(),
 });

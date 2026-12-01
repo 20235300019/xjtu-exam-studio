@@ -1,7 +1,13 @@
 import { db } from '../db';
 import { createUuid, getLocalDateString, nowIso } from '../platform';
 import { computeNextReviewSchedule } from '@/core/spaced-review';
-import type { AttemptRecord, AttemptResult, FavoriteRecord, PlanStatus } from '@/types';
+import type {
+  AttemptRecord,
+  AttemptResult,
+  DeferredTaskRecord,
+  FavoriteRecord,
+  PlanStatus,
+} from '@/types';
 
 export interface RecordAttemptInput {
   question_id: string;
@@ -167,4 +173,51 @@ export async function updatePlanStatus(
 export async function getCourseAttemptsDesc(courseId: string): Promise<AttemptRecord[]> {
   const list = await db.attempts.where('course_id').equals(courseId).toArray();
   return list.sort((a, b) => b.created_at.localeCompare(a.created_at));
+}
+
+/** 将当日剩余未作答题目批量顺延到指定目标计划（默认周末查漏补缺） */
+export async function deferRemainingPlanTasks(params: {
+  courseId: string;
+  fromDay: string;
+  targetDay: string;
+  questionIds: string[];
+}): Promise<number> {
+  const uniqueIds = [...new Set(params.questionIds)].filter(Boolean);
+  if (uniqueIds.length === 0) return 0;
+
+  const ts = nowIso();
+  const records: DeferredTaskRecord[] = uniqueIds.map((qid) => ({
+    question_id: qid,
+    from_day: params.fromDay,
+    target_day: params.targetDay,
+    course_id: params.courseId,
+    created_at: ts,
+    updated_at: ts,
+    deleted_at: null,
+  }));
+
+  await db.deferred_tasks.bulkPut(records);
+  return records.length;
+}
+
+/** 批量调整顺延题目的目标归宿（如移入考前总复习池或分摊至下周计划） */
+export async function reassignDeferredTasks(
+  updates: Array<{ questionId: string; targetDay: string }>,
+): Promise<number> {
+  if (updates.length === 0) return 0;
+  const ts = nowIso();
+  let count = 0;
+  await db.transaction('rw', [db.deferred_tasks], async () => {
+    for (const u of updates) {
+      const existing = await db.deferred_tasks.get(u.questionId);
+      if (!existing || existing.deleted_at) continue;
+      await db.deferred_tasks.put({
+        ...existing,
+        target_day: u.targetDay,
+        updated_at: ts,
+      });
+      count++;
+    }
+  });
+  return count;
 }

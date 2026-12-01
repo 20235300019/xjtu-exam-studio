@@ -11,6 +11,7 @@ import {
   Sparkles,
   Target,
 } from 'lucide-react';
+import { computeCoursePressureStats } from '@/core';
 import { QuestionCard } from '@/components/question/QuestionCard';
 import { useQuestionActions } from '@/hooks/useQuestionActions';
 import { DEMO_COURSE_PACK } from '@/services/demo-pack';
@@ -71,6 +72,16 @@ export function OverviewPage() {
   );
   const allPlans = useLiveQuery(() => db.study_plans.toArray(), [], []);
   const allPlanProgress = useLiveQuery(() => db.plan_progress.toArray(), [], []);
+  const courseDeferredTasks = useLiveQuery(
+    async () =>
+      cid
+        ? (await db.deferred_tasks.where('course_id').equals(cid).toArray()).filter(
+            (d) => !d.deleted_at,
+          )
+        : [],
+    [cid],
+    [],
+  );
   const scheduleProfile = useLiveQuery(() => loadScheduleProfile(), [], null);
 
   const favSet = useMemo(() => new Set(favorites.map((f) => f.question_id)), [favorites]);
@@ -152,6 +163,15 @@ export function OverviewPage() {
   }
 
   const coveragePct = questions.length > 0 ? Math.round((doneCount / questions.length) * 100) : 0;
+  const coursePlans = allPlans.filter((p) => p.course_id === cid);
+  const pressure = computeCoursePressureStats({
+    course: activeCourse,
+    questions,
+    plans: coursePlans,
+    latestMap,
+    deferredTasks: courseDeferredTasks,
+    scheduleProfile,
+  });
   const qMap = new Map(questions.map((q) => [q.id, q]));
   const dueQuestions = dueReviews
     .map((r) => qMap.get(r.question_id))
@@ -190,6 +210,13 @@ export function OverviewPage() {
           <p className="mt-1 text-xs text-slate-500">
             {activeCourse?.exam_window} · 期末真题覆盖 {finalDone}/{finalTotal} 题 ·{' '}
             {activeCourse?.schedule_note || '本地 IndexedDB 离线持久化'}
+          </p>
+          <p className="mt-1.5 inline-flex flex-wrap items-center gap-1.5 rounded-full bg-blue-50/80 px-2.5 py-0.5 text-xs font-medium text-blue-700">
+            <span>
+              距考试剩 {pressure.daysRemaining} 天 · 本科剩余未做 {pressure.unattemptedCount} 题（当前日均{' '}
+              {pressure.dailyAverage} 题
+              {pressure.deferredPendingCount > 0 ? ` · 含顺延待补 ${pressure.deferredPendingCount} 题` : ''}）
+            </span>
           </p>
         </div>
 

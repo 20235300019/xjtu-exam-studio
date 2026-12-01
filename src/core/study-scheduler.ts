@@ -1,0 +1,372 @@
+import type {
+  AttemptRecord,
+  DeferredTaskRecord,
+  InstalledCourseRecord,
+  PlanItem,
+  QuestionRecord,
+  ScheduleProfile,
+  SectionTag,
+  StudyPlanRecord,
+} from '@/types';
+
+export type EnergyTier = 'standard' | 'minimum';
+
+export interface ScheduledQuestionEntry {
+  question: QuestionRecord;
+  sectionTag: SectionTag;
+  extraNote?: string;
+  isDeferred?: boolean;
+  deferredFromDay?: string;
+  originBucket?: 'week_mistake' | 'deferred_in' | 'plan_default';
+}
+
+export interface CoursePressureStats {
+  daysRemaining: number;
+  unattemptedCount: number;
+  deferredPendingCount: number;
+  dailyAverage: number;
+}
+
+const WEAK_WEIGHT: Record<string, number> = {
+  wrong: 3.0,
+  partial: 1.8,
+  careless: 1.0,
+};
+
+const SLOT_ORDER: Record<string, number> = {
+  D1: 1,
+  D2: 2,
+  D3: 3,
+  D4: 4,
+  WE: 5,
+  MOCK: 6,
+};
+
+/** 电量档位过滤：保底档仅保留高频(4~5星)或基础题(difficulty===1) */
+export function filterItemsByEnergyTier<T extends { question: QuestionRecord }>(
+  items: T[],
+  tier: EnergyTier,
+): T[] {
+  if (tier === 'standard') return items;
+  return items.filter(
+    ({ question }) => (question.frequency || 0) >= 4 || question.difficulty === 1,
+  );
+}
+
+/** 根据题目列表累加预估耗时（分钟） */
+export function estimateItemsMinutes(
+  items: Array<{ question: QuestionRecord }>,
+  standardFallbackMinutes?: number,
+  isStandardFull = false,
+): number {
+  if (isStandardFull && typeof standardFallbackMinutes === 'number' && standardFallbackMinutes > 0) {
+    return standardFallbackMinutes;
+  }
+  if (items.length === 0) return 0;
+  const total = items.reduce((acc, it) => acc + (it.question.estimated_minutes || 5), 0);
+  return Math.max(5, Math.round(total));
+}
+
+/** 查找某个任务顺延时的默认周末目标计划（优先同周 weekend_review，其次后续最近周末卷） */
+export function resolveTargetWeekendPlanId(
+  activePlan: StudyPlanRecord,
+  coursePlans: StudyPlanRecord[],
+): string {
+  const sameWeekWeekend = coursePlans.find(
+    (p) => p.week_no === activePlan.week_no && p.plan_type === 'weekend_review',
+  );
+  if (sameWeekWeekend) return sameWeekWeekend.id;
+
+  const laterWeekend = [...coursePlans]
+    .filter((p) => p.week_no > activePlan.week_no && p.plan_type === 'weekend_review')
+    .sort((a, b) => a.week_no - b.week_no)[0];
+  if (laterWeekend) return laterWeekend.id;
+
+  return 'EXAM_POOL';
+}
+
+/** 将未作答的顺延题均匀分摊到下一周各天平日计划；若已无下周计划则返回 null */
+export function buildNextWeekSpreadUpdates(params: {
+  currentPlan: StudyPlanRecord;
+  coursePlans: StudyPlanRecord[];
+  questionIds: string[];
+}): {
+  nextWeekNo: number;
+  updates: Array<{ questionId: string; targetDay: string }>;
+  targetLabels: string[];
+} | null {
+  const uniqueIds = [...new Set(params.questionIds)].filter(Boolean);
+  if (uniqueIds.length === 0) return null;
+
+  const futureWeekdays = [...params.coursePlans]
+    .filter((p) => p.week_no > params.currentPlan.week_no && p.plan_type === 'weekday_drill')
+    .sort((a, b) =>
+      a.week_no !== b.week_no
+        ? a.week_no - b.week_no
+        : (SLOT_ORDER[a.day_slot] ?? 9) - (SLOT_ORDER[b.day_slot] ?? 9),
+    );
+
+  if (futureWeekdays.length === 0) return null;
+
+  const nextWeekNo = futureWeekdays[0].week_no;
+  const targetDays = futureWeekdays.filter((p) => p.week_no === nextWeekNo);
+
+  const updates = uniqueIds.map((qid, idx) => ({
+    questionId: qid,
+    targetDay: targetDays[idx % targetDays.length].id,
+  }));
+
+  return {
+    nextWeekNo,
+    updates,
+    targetLabels: targetDays.map((d) => d.day_label || d.day_slot),
+  };
+}
+
+/**
+ * 周末查漏补缺聚合引擎：
+ * 自动合并展示「本周错题/卡顿题」+「本周顺延过来的未做题」+ 周末原定盲测/补强题（按 question.id 去重）
+ */
+export function buildWeekendMergedList(params: {
+  weekendPlan: StudyPlanRecord;
+  coursePlans: StudyPlanRecord[];
+  baseItems: PlanItem[];
+  allQuestions: QuestionRecord[];
+  attemptsDesc: AttemptRecord[];
+  deferredTasks: DeferredTaskRecord[];
+}): ScheduledQuestionEntry[] {
+  const { weekendPlan, coursePlans, baseItems, allQuestions, attemptsDesc, deferredTasks } = params;
+  const qMap = new Map(allQuestions.map((q) => [q.id, q]));
+
+  const weekdayPlanIds = new Set(
+    coursePlans
+      .filter((p) => p.week_no === weekendPlan.week_no && p.plan_type === 'weekday_drill')
+      .map((p) => p.id),
+  );
+
+  // 计算每道题的最新作答，以及是否本周周中发生过错题/卡顿
+  const latestMap = new Map<string, AttemptRecord>();
+  const weekMistakeWeight = new Map<string, number>();
+
+  for (const att of attemptsDesc) {
+    if (!latestMap.has(att.question_id)) {
+      latestMap.set(att.question_id, att);
+    }
+    if (att.plan_id && weekdayPlanIds.has(att.plan_id)) {
+      const w = WEAK_WEIGHT[att.result];
+      if (w && !weekMistakeWeight.has(att.question_id)) {
+        // 若最新作答已连续掌握则不强行塞入本周错题区；否则纳入本周错题/卡顿题
+        const latest = latestMap.get(att.question_id);
+        if (latest && latest.result !== 'correct') {
+          weekMistakeWeight.set(att.question_id, w);
+        }
+      }
+    }
+  }
+
+  const seen = new Set<string>();
+  const result: ScheduledQuestionEntry[] = [];
+
+  // 1. 本周周中错题/卡顿题 + baseItems 中的 mistake_redo
+  const sortedWeekMistakeIds = [...weekMistakeWeight.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([qid]) => qid);
+
+  for (const qid of sortedWeekMistakeIds) {
+    const q = qMap.get(qid);
+    if (!q || seen.has(qid)) continue;
+    seen.add(qid);
+    result.push({
+      question: q,
+      sectionTag: 'mistake_redo',
+      originBucket: 'week_mistake',
+    });
+  }
+
+  for (const it of baseItems) {
+    if (it.section_tag !== 'mistake_redo') continue;
+    const q = qMap.get(it.question_id);
+    if (!q || seen.has(it.question_id)) continue;
+    seen.add(it.question_id);
+    result.push({
+      question: q,
+      sectionTag: 'mistake_redo',
+      originBucket: 'week_mistake',
+    });
+  }
+
+  // 2. 顺延至当前周末计划的题目
+  const activeDeferred = deferredTasks.filter(
+    (d) => !d.deleted_at && d.target_day === weekendPlan.id,
+  );
+  for (const dt of activeDeferred) {
+    const q = qMap.get(dt.question_id);
+    if (!q || seen.has(dt.question_id)) continue;
+    seen.add(dt.question_id);
+    result.push({
+      question: q,
+      sectionTag: 'main',
+      isDeferred: true,
+      deferredFromDay: dt.from_day,
+      extraNote: `顺延自 ${dt.from_day}`,
+      originBucket: 'deferred_in',
+    });
+  }
+
+  // 3. 周末原定其它题单（variant / blind_mix / main）
+  for (const it of baseItems) {
+    const q = qMap.get(it.question_id);
+    if (!q || seen.has(it.question_id)) continue;
+    seen.add(it.question_id);
+    result.push({
+      question: q,
+      sectionTag: it.section_tag,
+      originBucket: 'plan_default',
+    });
+  }
+
+  return result;
+}
+
+/** 平日计划：在原题单基础上附加被分摊到本天（target_day === activePlan.id）的顺延题 */
+export function mergeWeekdayWithDeferred(params: {
+  activePlan: StudyPlanRecord;
+  baseItems: PlanItem[];
+  allQuestions: QuestionRecord[];
+  deferredTasks: DeferredTaskRecord[];
+}): ScheduledQuestionEntry[] {
+  const { activePlan, baseItems, allQuestions, deferredTasks } = params;
+  const qMap = new Map(allQuestions.map((q) => [q.id, q]));
+  const seen = new Set<string>();
+  const result: ScheduledQuestionEntry[] = [];
+
+  for (const it of baseItems) {
+    const q = qMap.get(it.question_id);
+    if (!q || seen.has(it.question_id)) continue;
+    seen.add(it.question_id);
+    result.push({
+      question: q,
+      sectionTag: it.section_tag,
+      originBucket: 'plan_default',
+    });
+  }
+
+  const incoming = deferredTasks.filter(
+    (d) => !d.deleted_at && d.target_day === activePlan.id,
+  );
+  for (const dt of incoming) {
+    const q = qMap.get(dt.question_id);
+    if (!q || seen.has(dt.question_id)) continue;
+    seen.add(dt.question_id);
+    result.push({
+      question: q,
+      sectionTag: 'main',
+      isDeferred: true,
+      deferredFromDay: dt.from_day,
+      extraNote: `顺延分摊自 ${dt.from_day}`,
+      originBucket: 'deferred_in',
+    });
+  }
+
+  return result;
+}
+
+function parseDaysRemainingFromWindow(params: {
+  examWindow?: string;
+  plans: StudyPlanRecord[];
+  scheduleProfile?: ScheduleProfile | null;
+  currentWeekHint?: number;
+  today: Date;
+}): number {
+  const { examWindow = '', plans, scheduleProfile, currentWeekHint, today } = params;
+
+  // 1. 优先识别显式 YYYY-MM-DD 日期
+  const isoMatch = examWindow.match(/(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+  if (isoMatch) {
+    const target = new Date(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]));
+    const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    const diff = Math.ceil((target.getTime() - todayStart.getTime()) / 86400000);
+    return Math.max(1, diff);
+  }
+
+  // 2. 识别 M月D日 格式
+  const cnDateMatch = examWindow.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]?/);
+  if (cnDateMatch) {
+    const month = Number(cnDateMatch[1]);
+    const day = Number(cnDateMatch[2]);
+    const year = month < today.getMonth() + 1 ? today.getFullYear() + 1 : today.getFullYear();
+    const target = new Date(year, month - 1, day);
+    const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    const diff = Math.ceil((target.getTime() - todayStart.getTime()) / 86400000);
+    return Math.max(1, diff);
+  }
+
+  // 3. 从周数范围（如 "第17~18周"）或课程计划最大周次推算剩余天数
+  const weekNums = [...examWindow.matchAll(/\d+/g)].map((m) => Number(m[0])).filter((n) => n >= 1 && n <= 30);
+  const maxPlanWeek = plans.reduce((acc, p) => Math.max(acc, p.week_no), 0);
+  const fallbackEndWeek = Math.max(maxPlanWeek + 1, (scheduleProfile?.end_week ?? 16) + 2);
+  const targetExamWeek = weekNums.length > 0 ? Math.max(...weekNums) : fallbackEndWeek;
+
+  const baseWeek = Math.max(
+    1,
+    currentWeekHint ?? scheduleProfile?.current_week ?? (plans[0]?.week_no || 11),
+  );
+  const remainingWeeks = Math.max(1, targetExamWeek - baseWeek);
+  const isoWeekday = today.getDay() === 0 ? 7 : today.getDay();
+  return Math.max(1, remainingWeeks * 7 - isoWeekday + 1);
+}
+
+/** 计算当前学科动态剩余压力指标（距考试剩 X 天 · 本科剩余未做 Y 题 · 当前日均 Z 题） */
+export function computeCoursePressureStats(params: {
+  course?: InstalledCourseRecord | null;
+  questions: QuestionRecord[];
+  plans: StudyPlanRecord[];
+  latestMap: Map<string, AttemptRecord>;
+  deferredTasks: DeferredTaskRecord[];
+  scheduleProfile?: ScheduleProfile | null;
+  currentWeekHint?: number;
+  today?: Date;
+}): CoursePressureStats {
+  const {
+    course,
+    questions,
+    plans,
+    latestMap,
+    deferredTasks,
+    scheduleProfile,
+    currentWeekHint,
+    today = new Date(),
+  } = params;
+
+  let unattemptedCount = 0;
+  for (const q of questions) {
+    if (!latestMap.has(q.id)) unattemptedCount++;
+  }
+
+  const pendingDeferredIds = new Set<string>();
+  for (const dt of deferredTasks) {
+    if (!dt.deleted_at && !latestMap.has(dt.question_id)) {
+      pendingDeferredIds.add(dt.question_id);
+    }
+  }
+
+  const daysRemaining = parseDaysRemainingFromWindow({
+    examWindow: course?.exam_window,
+    plans,
+    scheduleProfile,
+    currentWeekHint,
+    today,
+  });
+
+  const dailyAverage =
+    unattemptedCount === 0
+      ? 0
+      : Number((unattemptedCount / daysRemaining).toFixed(1));
+
+  return {
+    daysRemaining,
+    unattemptedCount,
+    deferredPendingCount: pendingDeferredIds.size,
+    dailyAverage,
+  };
+}
