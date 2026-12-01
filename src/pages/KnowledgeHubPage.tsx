@@ -37,7 +37,7 @@ export function KnowledgeHubPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-xs">
+      <div className="flex items-center gap-2 rounded-3xl bg-white p-2.5 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
         <button
           type="button"
           onClick={() => setTab('cards')}
@@ -65,7 +65,7 @@ export function KnowledgeHubPage() {
           {cards.map((c) => (
             <article
               key={c.id}
-              className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
+              className="space-y-3 rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)]"
             >
               <div>
                 <span className="rounded-md bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-700">
@@ -101,7 +101,7 @@ export function KnowledgeHubPage() {
         </div>
       ) : (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-3xl bg-white p-4 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
             <input
               type="text"
               value={qaQuery}
@@ -122,7 +122,7 @@ export function KnowledgeHubPage() {
           {filteredNotes.map((note) => (
             <article
               key={note.id}
-              className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
+              className="space-y-3 rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)]"
             >
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
                 <div className="flex items-center gap-2">

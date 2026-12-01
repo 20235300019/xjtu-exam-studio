@@ -127,7 +127,7 @@ export function QuestionBankPage() {
 
   if (!activeCourseId) {
     return (
-      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+      <div className="rounded-3xl bg-white p-8 text-center text-sm text-slate-500 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
         请先导入课程包或载入演示包。
       </div>
     );
@@ -164,7 +164,7 @@ export function QuestionBankPage() {
       )}
 
       {/* 筛选栏 */}
-      <div className="grid grid-cols-2 gap-2.5 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs md:grid-cols-7">
+      <div className="grid grid-cols-2 gap-2.5 rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(15,23,42,0.04)] md:grid-cols-7">
         <div className="relative col-span-2">
           <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input

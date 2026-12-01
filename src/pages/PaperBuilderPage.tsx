@@ -233,7 +233,7 @@ export function PaperBuilderPage() {
 
   if (!activeCourseId) {
     return (
-      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+      <div className="rounded-3xl bg-white p-8 text-center text-sm text-slate-500 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
         请先导入课程包或载入演示包。
       </div>
     );
@@ -242,7 +242,7 @@ export function PaperBuilderPage() {
   return (
     <div className="space-y-5">
       {/* 组卷条件面板 */}
-      <section className="no-print space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+      <section className="no-print space-y-4 rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <SlidersHorizontal className="h-4 w-4 text-blue-600" />
@@ -493,7 +493,7 @@ export function PaperBuilderPage() {
 
       {/* 历史自组卷列表 */}
       {savedPapers.length > 0 && (
-        <section className="no-print rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+        <section className="no-print rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
           <div className="mb-2.5 text-xs font-bold text-slate-700">
             历史保存的自组卷（{savedPapers.length} 份）
           </div>

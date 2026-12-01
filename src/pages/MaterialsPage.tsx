@@ -209,7 +209,7 @@ export function MaterialsPage() {
   return (
     <div className="space-y-5">
       {/* 顶部检索与代理状态提示 */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+      <section className="space-y-4 rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
@@ -335,7 +335,7 @@ export function MaterialsPage() {
           ].map((col) => (
             <section
               key={col.key}
-              className="space-y-2.5 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs"
+              className="space-y-2.5 rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(15,23,42,0.04)]"
             >
               <h3 className="text-sm font-bold text-slate-900">{col.title}</h3>
               {!col.data ? (
@@ -363,7 +363,7 @@ export function MaterialsPage() {
 
       {/* Tab 2: 目录层级浏览 */}
       {tab === 'browse' && (
-        <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+        <section className="space-y-3 rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
           <div className="flex flex-wrap items-center gap-1 text-xs text-slate-600">
             <button
               type="button"
@@ -409,7 +409,7 @@ export function MaterialsPage() {
 
       {/* Tab 3: 本机离线资料夹 */}
       {tab === 'offline' && (
-        <section className="space-y-2.5 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+        <section className="space-y-2.5 rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
           <h3 className="text-sm font-bold text-slate-900">
             本机离线资料夹（断网亦可随时预览与导出）
           </h3>

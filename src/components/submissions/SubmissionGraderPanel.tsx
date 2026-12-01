@@ -201,14 +201,14 @@ export function SubmissionGraderPanel({ course, plan, questions }: SubmissionGra
   };
 
   return (
-    <section className="no-print rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+    <section className="no-print rounded-3xl bg-gradient-to-br from-blue-50/85 via-indigo-50/55 to-violet-50/50 p-5 shadow-[0_2px_16px_rgba(37,99,235,0.06)] sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
             <FileUp className="h-4 w-4 text-blue-600" />
             GoodNotes 手写 PDF 交卷 &amp; Gemini 逐题批改
           </h3>
-          <p className="mt-0.5 text-xs text-slate-500">
+          <p className="mt-0.5 text-xs text-slate-600">
             上传后离线存进本机 IndexedDB，联网点击「AI 一键批改」即可逐题核对写入错题本。
           </p>
         </div>
@@ -225,7 +225,7 @@ export function SubmissionGraderPanel({ course, plan, questions }: SubmissionGra
             type="button"
             disabled={uploading}
             onClick={() => fileRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-2xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-blue-600/20 transition hover:bg-blue-700 disabled:opacity-50"
           >
             <FileUp className="h-3.5 w-3.5" />
             {uploading ? '保存中...' : '上传手写 PDF 交卷'}
@@ -234,11 +234,11 @@ export function SubmissionGraderPanel({ course, plan, questions }: SubmissionGra
       </div>
 
       {submissions.length > 0 && (
-        <div className="mt-3 space-y-2">
+        <div className="mt-3.5 space-y-2">
           {submissions.map((sub) => (
             <div
               key={sub.id}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/80 px-3.5 py-2.5 text-xs"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/85 px-4 py-3 text-xs shadow-[0_1px_6px_rgba(15,23,42,0.03)]"
             >
               <div>
                 <div className="font-semibold text-slate-800">{sub.filename}</div>

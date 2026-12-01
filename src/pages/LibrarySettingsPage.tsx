@@ -244,8 +244,21 @@ export function LibrarySettingsPage() {
 
   return (
     <div className="space-y-6">
+      {/* 0. 应用版本与架构说明（自顶部栏下沉，释放顶部空间） */}
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-white px-6 py-4 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="text-sm font-bold text-slate-900">XJTU Exam Studio</span>
+          <span className="rounded-full bg-blue-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-blue-700">
+            v1.0.2
+          </span>
+        </div>
+        <p className="text-xs text-slate-500">
+          离线优先 · 课程包分离 · AI 划词批改 · 多端 WebDAV 同步
+        </p>
+      </section>
+
       {/* 1. 课程包管理（本地多选 + URL 订阅） */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+      <section className="rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
@@ -369,7 +382,7 @@ export function LibrarySettingsPage() {
       </section>
 
       {/* 2. 个人进度备份与多端合并 (.examhub-backup) */}
-      <section className="rounded-2xl border border-emerald-200 bg-emerald-50/30 p-5 shadow-xs">
+      <section className="rounded-3xl bg-gradient-to-br from-emerald-50/75 via-white to-teal-50/45 p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
@@ -445,7 +458,7 @@ export function LibrarySettingsPage() {
       </section>
 
       {/* 3. AI 助手、CF Worker 代理与坚果云 WebDAV 云同步配置 */}
-      <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+      <section className="space-y-5 rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
         <div>
           <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
             <HardDrive className="h-4 w-4 text-blue-600" />
@@ -631,7 +644,7 @@ export function LibrarySettingsPage() {
       </section>
 
       {/* 4. 开发者工具：JSON 批量批改入库 */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+      <section className="rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
         <div className="flex items-center justify-between">
           <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
             <FileJson className="h-4 w-4 text-slate-600" />

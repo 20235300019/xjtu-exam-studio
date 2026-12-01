@@ -42,11 +42,28 @@ import {
 import { useAppStore } from '@/stores/useAppStore';
 import type { PlanStatus, SectionTag } from '@/types';
 
-const STATUS_META: Record<PlanStatus, { label: string; cls: string }> = {
-  todo: { label: '待练习', cls: 'bg-slate-100 text-slate-600' },
-  submitted: { label: '已交PDF', cls: 'bg-blue-100 text-blue-700' },
-  graded: { label: '已批改入库', cls: 'bg-emerald-100 text-emerald-700' },
+const HERO_STATUS_META: Record<PlanStatus, { label: string; cls: string }> = {
+  todo: { label: '待练习', cls: 'bg-white/15 text-white/90' },
+  submitted: { label: '已交PDF', cls: 'bg-sky-400/20 text-sky-100 ring-1 ring-sky-300/30' },
+  graded: { label: '已批改入库', cls: 'bg-emerald-400/20 text-emerald-100 ring-1 ring-emerald-300/30' },
 };
+
+function getHeroGradientByCourse(courseId: string, shortName = ''): string {
+  const key = `${courseId} ${shortName}`.toLowerCase();
+  if (key.includes('calc') || key.includes('高数')) {
+    return 'from-slate-900 via-[#172554] to-[#1e1b4b]';
+  }
+  if (key.includes('chem') || key.includes('大化') || key.includes('化学')) {
+    return 'from-slate-900 via-[#134e4a] to-[#064e3b]';
+  }
+  if (key.includes('linalg') || key.includes('线代')) {
+    return 'from-slate-900 via-[#312e81] to-[#3b0764]';
+  }
+  if (key.includes('cs') || key.includes('机') || key.includes('c语言')) {
+    return 'from-slate-900 via-[#164e63] to-[#0c4a6e]';
+  }
+  return 'from-slate-900 via-slate-800 to-indigo-950';
+}
 
 const SECTION_BANNER: Record<SectionTag, string> = {
   mistake_redo: '一、本周错题重做（精准排雷）',
@@ -174,7 +191,7 @@ export function DailyPracticePage() {
 
   if (!activeCourseId || !activePlan) {
     return (
-      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+      <div className="rounded-3xl bg-white p-8 text-center text-sm text-slate-500 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
         当前课程暂无预设分周计划。你可以先在「课程包 &amp; 设置」导入课程包，或去「分类真题库」自由刷题。
       </div>
     );
@@ -403,13 +420,14 @@ export function DailyPracticePage() {
   };
 
   let lastRenderedBannerKey: string | null = null;
+  const heroGradient = getHeroGradientByCourse(activeCourseId, course?.short_name);
 
   return (
     <div className="space-y-5">
       {/* 按周分组切换 + 动态剩余压力提示 + 当周任务列表 */}
-      <div className="no-print space-y-2.5 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2 text-xs">
-          <span className="inline-flex items-center gap-1.5 font-medium text-blue-700">
+      <div className="no-print space-y-3 rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-1 text-xs">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50/80 px-3 py-1 font-medium text-blue-700">
             距考试剩 <strong>{pressure.daysRemaining}</strong> 天 · 本科剩余未做{' '}
             <strong>{pressure.unattemptedCount}</strong> 题（当前日均{' '}
             <strong>{pressure.dailyAverage}</strong> 题
@@ -419,7 +437,7 @@ export function DailyPracticePage() {
             <button
               type="button"
               onClick={() => setShowExamPoolDrawer((v) => !v)}
-              className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100"
+              className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-3 py-1 text-[11px] font-semibold text-indigo-700 transition hover:bg-indigo-100"
             >
               <Layers className="h-3 w-3" />
               考前总复习池 ({examPoolEntries.length} 题)
@@ -428,7 +446,7 @@ export function DailyPracticePage() {
         </div>
 
         {weekNumbers.length > 1 && (
-          <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-100 pb-2.5">
+          <div className="flex flex-wrap items-center gap-1.5 pb-1">
             <span className="mr-1 text-xs font-semibold text-slate-500">选择周次：</span>
             {weekNumbers.map((w) => (
               <button
@@ -439,10 +457,10 @@ export function DailyPracticePage() {
                   const firstOfWeek = plans.find((p) => p.week_no === w);
                   if (firstOfWeek) setSelectedPlanId(firstOfWeek.id);
                 }}
-                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
                   currentWeek === w
-                    ? 'bg-slate-900 text-white'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'bg-slate-100/90 text-slate-600 hover:bg-slate-200/80'
                 }`}
               >
                 第 {w} 周
@@ -461,10 +479,10 @@ export function DailyPracticePage() {
                 key={p.id}
                 type="button"
                 onClick={() => setSelectedPlanId(p.id)}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                className={`inline-flex items-center gap-1.5 rounded-2xl px-3.5 py-2 text-xs font-semibold transition ${
                   active
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200/80'
+                    ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/20'
+                    : 'bg-[#F4F6F8] text-slate-700 hover:bg-slate-200/70'
                 }`}
               >
                 {st === 'graded' && <span>✓</span>}
@@ -486,7 +504,7 @@ export function DailyPracticePage() {
 
       {/* 可折叠的考前总复习池抽屉（收纳从周末移入的兜底题目） */}
       {showExamPoolDrawer && examPoolEntries.length > 0 && (
-        <section className="no-print space-y-3 rounded-2xl border border-indigo-200 bg-indigo-50/40 p-4">
+        <section className="no-print space-y-3 rounded-3xl bg-gradient-to-br from-indigo-50/80 to-blue-50/40 p-5 shadow-[0_2px_14px_rgba(79,70,229,0.06)]">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-xs font-bold text-indigo-900">
               🎯 考前总复习池（已归集 {examPoolEntries.length} 道未做顺延题，考前集中攻克）
@@ -510,7 +528,7 @@ export function DailyPracticePage() {
                     })),
                   })
                 }
-                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+                className="inline-flex items-center gap-1 rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 shadow-2xs hover:bg-indigo-50"
               >
                 <Printer className="h-3 w-3" /> 导出复习池 PDF
               </button>
@@ -542,23 +560,25 @@ export function DailyPracticePage() {
         </section>
       )}
 
-      {/* 练习头部说明与电量档位/顺延/导出栏 */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+      {/* 每日章节头图化 Hero 卡片（学科低饱和深色微渐变 + 电量档位 + 一键顺延/导出） */}
+      <div
+        className={`rounded-3xl bg-gradient-to-br ${heroGradient} p-6 text-white shadow-[0_12px_32px_rgba(15,23,42,0.18)] sm:p-7`}
+      >
         {/* 电量档位切换条 */}
-        <div className="no-print mb-3.5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+        <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-2.5 border-b border-white/10 pb-3.5">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600">
-              <BatteryCharging className="h-4 w-4 text-emerald-600" />
-              今日电量档位：
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white/85">
+              <BatteryCharging className="h-4 w-4 text-emerald-300" />
+              电量档位
             </span>
-            <div className="inline-flex rounded-xl bg-slate-100 p-0.5">
+            <div className="inline-flex rounded-full bg-white/10 p-1 backdrop-blur-sm">
               <button
                 type="button"
                 onClick={() => setEnergyTier('standard')}
-                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
                   energyTier === 'standard'
-                    ? 'bg-white text-blue-700 shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-white/80 hover:text-white'
                 }`}
               >
                 标准档（全量 {baseResolvedList.length} 题）
@@ -566,10 +586,10 @@ export function DailyPracticePage() {
               <button
                 type="button"
                 onClick={() => setEnergyTier('minimum')}
-                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
                   energyTier === 'minimum'
-                    ? 'bg-emerald-600 text-white shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-emerald-400 text-slate-950 shadow-xs'
+                    : 'text-white/80 hover:text-white'
                 }`}
               >
                 保底档（核心 {minimumCount} 题）
@@ -577,42 +597,50 @@ export function DailyPracticePage() {
             </div>
           </div>
 
-          <span className="text-xs font-medium text-slate-600">
+          <span className="text-xs font-medium text-white/80">
             {energyTier === 'minimum'
               ? `共 ${visibleList.length}/${baseResolvedList.length} 题 · 约 ${estimatedMinutes} 分钟 · 覆盖本章核心拿分点`
               : `全量 ${visibleList.length} 题 · 预计 ${estimatedMinutes} 分钟`}
           </span>
         </div>
 
-        <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col gap-4">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-xs font-semibold text-blue-700">{activePlan.id}</span>
+              <span className="rounded-full bg-white/15 px-2.5 py-0.5 font-mono text-xs font-semibold text-white">
+                {activePlan.id}
+              </span>
               {isDeferredClosed ? (
-                <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800 border border-amber-200/80">
+                <span className="rounded-full bg-amber-400/20 px-2.5 py-0.5 text-xs font-semibold text-amber-100 ring-1 ring-amber-300/35">
                   已结单（顺延 {deferredFromHere.length} 题）
                 </span>
               ) : (
-                <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATUS_META[planStatus].cls}`}>
-                  {STATUS_META[planStatus].label}
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${HERO_STATUS_META[planStatus].cls}`}
+                >
+                  {HERO_STATUS_META[planStatus].label}
                 </span>
               )}
-              <span className="text-xs text-slate-500">
+              <span className="text-xs text-white/75">
                 {activePlan.chapters_covered} · {visibleList.length} 题 · 约 {estimatedMinutes} 分钟
               </span>
             </div>
-            <h2 className="mt-1.5 text-lg font-bold text-slate-900">{activePlan.title}</h2>
+            <h2 className="mt-2.5 text-xl font-bold tracking-tight text-white sm:text-2xl">
+              {activePlan.title}
+            </h2>
             {effectiveNotes && (
-              <p className="mt-1.5 text-xs leading-relaxed text-slate-600">{effectiveNotes}</p>
+              <p className="mt-2 max-w-3xl text-xs leading-relaxed text-white/80">
+                {effectiveNotes}
+              </p>
             )}
           </div>
 
-          <div className="no-print flex flex-wrap items-center gap-2">
+          <div className="no-print flex flex-wrap items-center gap-2 pt-1">
             {activePlan.plan_type === 'weekday_drill' && (
               <button
                 type="button"
                 onClick={handleDeferRemaining}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                className="inline-flex items-center gap-1.5 rounded-2xl bg-amber-400/20 px-3.5 py-2 text-xs font-semibold text-amber-100 ring-1 ring-amber-300/30 transition hover:bg-amber-400/30"
               >
                 <Forward className="h-3.5 w-3.5" />
                 今日到此为止，剩余顺延
@@ -622,7 +650,7 @@ export function DailyPracticePage() {
               <button
                 type="button"
                 onClick={handleRefreshWeekend}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+                className="inline-flex items-center gap-1.5 rounded-2xl bg-amber-400/20 px-3.5 py-2 text-xs font-semibold text-amber-100 ring-1 ring-amber-300/30 transition hover:bg-amber-400/30"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
                 智能刷新周末卷
@@ -631,10 +659,10 @@ export function DailyPracticePage() {
             <button
               type="button"
               onClick={() => setBlindHideMeta((v) => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+              className={`inline-flex items-center gap-1.5 rounded-2xl px-3.5 py-2 text-xs font-semibold transition ${
                 blindHideMeta
-                  ? 'border-blue-200 bg-blue-50 text-blue-700'
-                  : 'border-slate-200 bg-white text-slate-600'
+                  ? 'bg-white/20 text-white ring-1 ring-white/25'
+                  : 'bg-white/10 text-white/75 hover:bg-white/15'
               }`}
             >
               <EyeOff className="h-3.5 w-3.5" />
@@ -643,15 +671,15 @@ export function DailyPracticePage() {
             <button
               type="button"
               onClick={() => handleExportPdf('pure')}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50"
+              className="inline-flex items-center gap-1.5 rounded-2xl bg-white px-4 py-2 text-xs font-semibold text-slate-900 shadow-sm transition hover:bg-blue-50"
             >
-              <Printer className="h-3.5 w-3.5" />
+              <Printer className="h-3.5 w-3.5 text-blue-600" />
               纯净手写 PDF
             </button>
             <button
               type="button"
               onClick={() => handleExportPdf('solution')}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50"
+              className="inline-flex items-center gap-1.5 rounded-2xl bg-emerald-400/20 px-3.5 py-2 text-xs font-semibold text-emerald-100 ring-1 ring-emerald-300/30 transition hover:bg-emerald-400/30"
             >
               <Printer className="h-3.5 w-3.5" />
               含解析 PDF
@@ -660,7 +688,7 @@ export function DailyPracticePage() {
               type="button"
               onClick={() => handleExportPdf('pure', true)}
               title="下载离线单文件 HTML 练习卷"
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+              className="inline-flex items-center gap-1 rounded-2xl bg-white/10 px-3 py-2 text-xs font-medium text-white/85 transition hover:bg-white/20"
             >
               <FileDown className="h-3.5 w-3.5" />
               HTML
@@ -670,7 +698,7 @@ export function DailyPracticePage() {
               onChange={(e) =>
                 updatePlanStatus(activePlan.id, activeCourseId, e.target.value as PlanStatus)
               }
-              className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700"
+              className="rounded-2xl bg-white/15 px-3 py-2 text-xs font-semibold text-white ring-1 ring-white/20 focus:outline-none [&>option]:text-slate-900"
             >
               <option value="todo">状态：待练习</option>
               <option value="submitted">状态：已交PDF</option>
@@ -682,7 +710,7 @@ export function DailyPracticePage() {
 
       {/* 周末查漏补缺：顺延缓冲池兜底调度栏 */}
       {activePlan.plan_type === 'weekend_review' && weekendDeferredEntries.length > 0 && (
-        <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs">
+        <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-amber-50/85 px-5 py-4 text-xs shadow-[0_2px_14px_rgba(245,158,11,0.07)]">
           <div className="text-amber-900">
             <span className="font-bold">📥 周中顺延缓冲池：</span>
             本周顺延过来 <strong>{weekendDeferredEntries.length}</strong> 题（其中{' '}
@@ -693,7 +721,7 @@ export function DailyPracticePage() {
               type="button"
               onClick={handleSpreadDeferredToNextWeek}
               disabled={weekendDeferredPendingIds.length === 0}
-              className="inline-flex items-center gap-1 rounded-xl border border-amber-300 bg-white px-3 py-1.5 font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-2xl bg-white px-3.5 py-2 font-semibold text-amber-800 shadow-2xs transition hover:bg-amber-100 disabled:opacity-50"
             >
               <CalendarPlus className="h-3.5 w-3.5" />
               分摊到下周
@@ -702,7 +730,7 @@ export function DailyPracticePage() {
               type="button"
               onClick={handleMoveDeferredToExamPool}
               disabled={weekendDeferredPendingIds.length === 0}
-              className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-white px-3 py-1.5 font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-2xl bg-white px-3.5 py-2 font-semibold text-indigo-700 shadow-2xs transition hover:bg-indigo-50 disabled:opacity-50"
             >
               <Layers className="h-3.5 w-3.5" />
               移入考前总复习池
@@ -722,7 +750,7 @@ export function DailyPracticePage() {
 
       {/* 泛化的「先看再刷」前置知识点讲义（支持折叠与打卡） */}
       {dailyGuide && (
-        <div className="rounded-2xl border border-indigo-200 bg-indigo-50/50 p-5">
+        <div className="rounded-3xl bg-indigo-50/75 p-6 shadow-[0_2px_14px_rgba(79,70,229,0.05)]">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-indigo-900">
               <BookMarked className="h-4 w-4 text-indigo-600" />
@@ -796,7 +824,7 @@ export function DailyPracticePage() {
 
       {/* 题目列表（随电量档位与周末合并/顺延缓冲池实时更新） */}
       {visibleList.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+        <div className="rounded-3xl bg-white p-8 text-center text-sm text-slate-500 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
           {energyTier === 'minimum' ? (
             <div className="space-y-3">
               <p>当前「保底档」未匹配到 4~5 星高频或基础题。</p>

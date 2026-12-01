@@ -124,7 +124,7 @@ export function MistakesPage() {
 
   if (!activeCourseId) {
     return (
-      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+      <div className="rounded-3xl bg-white p-8 text-center text-sm text-slate-500 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
         请先导入课程包或载入演示包。
       </div>
     );
@@ -133,7 +133,7 @@ export function MistakesPage() {
   return (
     <div className="space-y-5">
       {/* 薄弱考点权重诊断 + 一键导出考前复盘 PDF */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+      <section className="rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
@@ -191,7 +191,7 @@ export function MistakesPage() {
       {(weakStats.reasonStats.wrong.length > 0 ||
         weakStats.reasonStats.partial.length > 0 ||
         weakStats.reasonStats.careless.length > 0) && (
-        <section className="rounded-2xl border border-amber-200 bg-amber-50/50 p-5 shadow-xs">
+        <section className="rounded-3xl bg-amber-50/75 p-6 shadow-[0_2px_14px_rgba(245,158,11,0.07)]">
           <div className="flex items-center gap-2 text-amber-900">
             <ShieldAlert className="h-4 w-4 text-amber-600" />
             <h3 className="text-sm font-bold">考前避坑清单（分类错因归档）</h3>

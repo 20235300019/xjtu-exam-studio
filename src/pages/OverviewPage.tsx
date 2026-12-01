@@ -109,7 +109,7 @@ export function OverviewPage() {
   if (courses.length === 0) {
     return (
       <div className="mx-auto max-w-2xl py-10">
-        <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-xs">
+        <div className="rounded-3xl bg-white p-8 text-center shadow-[0_2px_16px_rgba(15,23,42,0.05)]">
           <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
             <Sparkles className="h-7 w-7" />
           </div>
@@ -195,7 +195,7 @@ export function OverviewPage() {
   return (
     <div className="space-y-6">
       {/* 顶部课程概览卡片 */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
         <div>
           <div className="flex items-center gap-2">
             <span
@@ -240,8 +240,8 @@ export function OverviewPage() {
       </div>
 
       {/* 4 宫格关键指标 */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+      <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
+        <div className="rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
           <div className="flex items-center justify-between text-xs text-slate-500">
             <span>题库覆盖进度</span>
             <BookOpen className="h-4 w-4 text-blue-600" />
@@ -255,7 +255,7 @@ export function OverviewPage() {
           </div>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+        <div className="rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
           <div className="flex items-center justify-between text-xs text-slate-500">
             <span>已掌握题数</span>
             <CheckCircle2 className="h-4 w-4 text-emerald-600" />
@@ -264,7 +264,7 @@ export function OverviewPage() {
           <div className="mt-1 text-xs text-slate-500">收藏好题：{favorites.length} 题</div>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+        <div className="rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
           <div className="flex items-center justify-between text-xs text-slate-500">
             <span>待攻克错题</span>
             <Target className="h-4 w-4 text-rose-600" />
@@ -276,7 +276,7 @@ export function OverviewPage() {
         <button
           type="button"
           onClick={() => setShowDueDrawer((v) => !v)}
-          className="rounded-2xl border border-amber-200 bg-amber-50/40 p-4 text-left shadow-xs transition hover:bg-amber-50"
+          className="rounded-3xl bg-gradient-to-br from-amber-50/90 to-orange-50/50 p-5 text-left shadow-[0_2px_14px_rgba(245,158,11,0.08)] transition hover:shadow-[0_6px_20px_rgba(245,158,11,0.12)]"
         >
           <div className="flex items-center justify-between text-xs text-amber-800">
             <span>今日到期复习</span>
@@ -330,7 +330,7 @@ export function OverviewPage() {
 
       {/* 个人单双周排班打卡视图（导入排班档案后自动展示） */}
       {scheduleProfile && activeScheduleDays.length > 0 && (
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+        <section className="rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
@@ -436,7 +436,7 @@ export function OverviewPage() {
       )}
 
       {/* 章节进度清单 */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+      <section className="rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
         <div className="mb-4 flex items-center justify-between">
           <h3 className="text-sm font-bold text-slate-900">章节目录与掌握进度</h3>
           <span className="inline-flex items-center gap-1 text-xs text-slate-500">
