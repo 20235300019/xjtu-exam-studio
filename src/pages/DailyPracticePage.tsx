@@ -30,6 +30,7 @@ import { MascotSticker } from '@/components/mascot/MascotSticker';
 import { QuestionCard } from '@/components/question/QuestionCard';
 import { RichText } from '@/components/math/RichText';
 import { SubmissionGraderPanel } from '@/components/submissions/SubmissionGraderPanel';
+import { PlanPicker } from '@/components/ui/PlanPicker';
 import { useQuestionActions } from '@/hooks/useQuestionActions';
 import {
   clearPendingAiAskDraft,
@@ -681,35 +682,30 @@ export function DailyPracticePage() {
 
           {/* 电量档位切换条 */}
           <div className="no-print relative z-10 mb-4 flex flex-wrap items-center justify-between gap-2.5 border-b border-white/10 pb-3.5 pr-20 sm:pr-28">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white/85">
               <BatteryCharging className="h-4 w-4 text-emerald-300" />
               电量档位
             </span>
-            <div className="inline-flex rounded-full bg-white/10 p-1 backdrop-blur-sm">
-              <button
-                type="button"
-                onClick={() => setEnergyTier('standard')}
-                className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
-                  energyTier === 'standard'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-white/80 hover:text-white'
-                }`}
-              >
-                标准档（全量 {baseResolvedList.length} 题）
-              </button>
-              <button
-                type="button"
-                onClick={() => setEnergyTier('minimum')}
-                className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
-                  energyTier === 'minimum'
-                    ? 'bg-emerald-400 text-slate-950 shadow-xs'
-                    : 'text-white/80 hover:text-white'
-                }`}
-              >
-                保底档（核心 {minimumCount} 题）
-              </button>
-            </div>
+            <PlanPicker
+              name="daily-energy-tier"
+              value={energyTier}
+              onChange={(val) => setEnergyTier(val as EnergyTier)}
+              options={[
+                {
+                  value: 'standard',
+                  title: '标准档',
+                  subtitle: `全量 ${baseResolvedList.length} 题`,
+                },
+                {
+                  value: 'minimum',
+                  title: '保底档',
+                  subtitle: `核心 ${minimumCount} 题`,
+                  badge: '省力',
+                },
+              ]}
+              className="w-full sm:w-auto sm:min-w-72"
+            />
           </div>
 
           <span className="text-xs font-medium text-white/80">

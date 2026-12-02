@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
-import { ClipboardCopy, Sparkles } from 'lucide-react';
-import { buildGeminiQaArchivePrompt, copyTextPreservingGesture } from '@/services/gemini-collab';
+import { useEffect, useRef, useState } from 'react';
+import { Sparkles } from 'lucide-react';
+import { CopyButton } from '@/components/ui/CopyButton';
+import { buildGeminiQaArchivePrompt } from '@/services/gemini-collab';
 import { db } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
 import type { QuestionRecord } from '@/types';
@@ -23,6 +24,15 @@ interface SelectionPopoverProps {
 export function SelectionPopover({ onAskAi }: SelectionPopoverProps) {
   const { activeCourseId, showToast } = useAppStore();
   const [pop, setPop] = useState<PopoverPos | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const updateSelection = () => {
@@ -93,24 +103,6 @@ export function SelectionPopover({ onAskAi }: SelectionPopoverProps) {
     onAskAi({ selectedText, question: q });
   };
 
-  const handleCopyClick = async () => {
-    const q = await resolveQuestion();
-    const course = activeCourseId ? await db.courses.get(activeCourseId) : undefined;
-    const text = buildGeminiQaArchivePrompt({
-      courseName: course?.name ?? '',
-      question: q,
-      selectedText: pop.text,
-    });
-    const res = copyTextPreservingGesture(text);
-    const asyncOk = res.asyncCopyPromise ? await res.asyncCopyPromise : false;
-    if (res.syncCopied || asyncOk) {
-      showToast('已复制划词上下文提问（含归档模板），可粘贴到 Gemini！', 'success');
-    } else {
-      showToast('请点击「✨ 问 AI」在弹窗内一键复制', 'info');
-    }
-    setPop(null);
-  };
-
   return (
     <div
       className="selection-popover-root no-print fixed z-40 -translate-x-1/2 -translate-y-full"
@@ -121,20 +113,38 @@ export function SelectionPopover({ onAskAi }: SelectionPopoverProps) {
           type="button"
           onMouseDown={(e) => e.preventDefault()}
           onClick={handleAskClick}
-          className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 font-semibold text-white hover:bg-blue-500"
+          className="inline-flex min-h-10 items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 font-semibold text-white hover:bg-blue-500"
         >
           <Sparkles className="h-3.5 w-3.5" />
           问 AI
         </button>
-        <button
-          type="button"
+        <CopyButton
+          text={async () => {
+            const q = await resolveQuestion();
+            const course = activeCourseId ? await db.courses.get(activeCourseId) : undefined;
+            return buildGeminiQaArchivePrompt({
+              courseName: course?.name ?? '',
+              question: q,
+              selectedText: pop.text,
+            });
+          }}
+          label="复制上下文"
+          copiedLabel="已复制"
           onMouseDown={(e) => e.preventDefault()}
-          onClick={handleCopyClick}
-          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium text-slate-200 hover:bg-slate-800"
-        >
-          <ClipboardCopy className="h-3.5 w-3.5" />
-          复制上下文
-        </button>
+          onCopied={() => {
+            showToast('已复制划词上下文提问（含归档模板），可粘贴到 Gemini！', 'success');
+            if (closeTimerRef.current !== null) {
+              window.clearTimeout(closeTimerRef.current);
+            }
+            closeTimerRef.current = window.setTimeout(() => {
+              setPop(null);
+            }, 650);
+          }}
+          onError={() => {
+            showToast('请点击「✨ 问 AI」在弹窗内一键复制', 'info');
+          }}
+          className="rounded-lg px-2.5 data-[status=idle]:border-transparent data-[status=idle]:bg-slate-800 data-[status=idle]:text-slate-100 data-[status=idle]:hover:bg-slate-700 data-[status=idle]:hover:text-white"
+        />
       </div>
     </div>
   );

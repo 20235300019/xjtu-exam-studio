@@ -4,7 +4,6 @@ import {
   Check,
   CheckCircle2,
   ClipboardCheck,
-  ClipboardCopy,
   ExternalLink,
   Eye,
   Loader2,
@@ -12,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { RichText } from '@/components/math/RichText';
+import { CopyButton } from '@/components/ui/CopyButton';
 import {
   archiveQaFromText,
   buildGeminiQaArchivePrompt,
@@ -164,42 +164,6 @@ export function AskAiModal({
     }
   };
 
-  /** 次级按钮：仅复制上下文 */
-  const handleCopyPromptOnly = () => {
-    const copyRes = copyTextPreservingGesture(fullContextPrompt);
-    if (copyRes.syncCopied) {
-      showToast('已复制带完整题干与解析的上下文提问！', 'success');
-      return;
-    }
-    if (copyRes.asyncCopyPromise) {
-      copyRes.asyncCopyPromise.then((ok) => {
-        if (ok) {
-          showToast('已复制带完整题干与解析的上下文提问！', 'success');
-        } else {
-          setCopyFallbackText(fullContextPrompt);
-        }
-      });
-      return;
-    }
-    setCopyFallbackText(fullContextPrompt);
-  };
-
-  const handleFallbackCopyNow = async () => {
-    if (fallbackTextareaRef.current) {
-      fallbackTextareaRef.current.focus();
-      fallbackTextareaRef.current.select();
-      fallbackTextareaRef.current.setSelectionRange(0, copyFallbackText.length);
-    }
-    const res = copyTextPreservingGesture(copyFallbackText);
-    const asyncOk = res.asyncCopyPromise ? await res.asyncCopyPromise : false;
-    if (res.syncCopied || asyncOk) {
-      setCopyFallbackText('');
-      showToast('已复制全部上下文！', 'success');
-    } else {
-      showToast('请长按上方文本框全选复制', 'info');
-    }
-  };
-
   /** 切回后一键从剪贴板读取并解析归档 */
   const handleReadClipboardAndArchive = async () => {
     if (!navigator.clipboard?.readText) {
@@ -296,18 +260,20 @@ export function AskAiModal({
           {/* 操作按钮栏：左下轻量次级按钮，右下主推 Gemini 协同 */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handleCopyPromptOnly}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-              >
-                <ClipboardCopy className="h-3.5 w-3.5" />
-                仅复制上下文
-              </button>
+              <CopyButton
+                text={fullContextPrompt}
+                label="仅复制上下文"
+                copiedLabel="已复制上下文"
+                onCopied={() => showToast('已复制带完整题干与解析的上下文提问！', 'success')}
+                onError={() => {
+                  setCopyFallbackText(fullContextPrompt);
+                  showToast('剪贴板写入受限，请手动全选复制', 'info');
+                }}
+              />
               <button
                 type="button"
                 onClick={() => setManualMode((v) => !v)}
-                className="text-xs font-medium text-slate-500 hover:text-blue-600"
+                className="min-h-10 rounded-xl px-2 text-xs font-medium text-slate-500 hover:text-blue-600"
               >
                 {manualMode ? '收起粘贴归档' : '手动粘贴归档'}
               </button>
@@ -344,13 +310,24 @@ export function AskAiModal({
                 >
                   关闭
                 </button>
-                <button
-                  type="button"
-                  onClick={handleFallbackCopyNow}
-                  className="rounded-lg bg-blue-600 px-3 py-1 font-semibold text-white hover:bg-blue-700"
-                >
-                  点我立即复制全部
-                </button>
+                <CopyButton
+                  text={copyFallbackText}
+                  label="点我立即复制全部"
+                  copiedLabel="已复制全部"
+                  onMouseDown={() => {
+                    if (fallbackTextareaRef.current) {
+                      fallbackTextareaRef.current.focus();
+                      fallbackTextareaRef.current.select();
+                      fallbackTextareaRef.current.setSelectionRange(0, copyFallbackText.length);
+                    }
+                  }}
+                  onCopied={() => {
+                    setCopyFallbackText('');
+                    showToast('已复制全部上下文！', 'success');
+                  }}
+                  onError={() => showToast('请长按上方文本框全选复制', 'info')}
+                  className="data-[status=idle]:border-blue-600 data-[status=idle]:bg-blue-600 data-[status=idle]:text-white data-[status=idle]:hover:bg-blue-700 data-[status=idle]:hover:text-white"
+                />
               </div>
             </div>
           )}

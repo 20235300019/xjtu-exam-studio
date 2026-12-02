@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ClipboardCheck,
-  ClipboardCopy,
   ExternalLink,
   Eye,
   FileUp,
@@ -16,6 +15,7 @@ import {
 import type { EnergyTier } from '@/core/study-scheduler';
 import { detectPlanFromFilename } from '@/core/plan-detector';
 import { MascotSticker } from '@/components/mascot/MascotSticker';
+import { CopyButton } from '@/components/ui/CopyButton';
 import {
   buildGeminiCollabGradingPrompt,
   copyTextPreservingGesture,
@@ -140,36 +140,6 @@ export function SubmissionGraderPanel({
       copyRes,
       `已复制 ${questions.length} 题批改指令并打开 Gemini，切回后直接粘贴即可入库！`,
     );
-  };
-
-  /** 次级小图标按钮：仅复制当前试卷批改指令 */
-  const handleCopyPromptOnly = () => {
-    if (questions.length === 0) {
-      showToast('当前筛选下暂无题目，请先切回「标准档」', 'error');
-      return;
-    }
-    const copyRes = copyTextPreservingGesture(prebuiltPrompt);
-    triggerSyncCopyFeedback(
-      copyRes,
-      `已复制当前试卷完整批改指令（${questions.length} 题）`,
-    );
-  };
-
-  /** 极端剪贴板权限受限时的「点我立即复制全部」弹窗兜底 */
-  const handleFallbackCopyNow = async () => {
-    if (fallbackTextareaRef.current) {
-      fallbackTextareaRef.current.focus();
-      fallbackTextareaRef.current.select();
-      fallbackTextareaRef.current.setSelectionRange(0, prebuiltPrompt.length);
-    }
-    const copyRes = copyTextPreservingGesture(prebuiltPrompt);
-    const asyncOk = copyRes.asyncCopyPromise ? await copyRes.asyncCopyPromise : false;
-    if (copyRes.syncCopied || asyncOk) {
-      setCopyFallbackOpen(false);
-      showToast('已成功复制全部批改指令！', 'success');
-    } else {
-      showToast('请长按上方文本框全选并手动复制', 'info');
-    }
   };
 
   /** 执行粘贴文本解析与 Dexie 批量入库 */
@@ -384,16 +354,33 @@ export function SubmissionGraderPanel({
             📋 复制指令并跳转 Gemini
           </button>
 
-          {/* 次级轻量图标按钮：仅复制指令 */}
-          <button
-            type="button"
-            onClick={handleCopyPromptOnly}
-            title="仅复制指令"
-            aria-label="仅复制指令"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200/90 bg-white/90 text-slate-700 shadow-2xs transition hover:bg-white hover:text-blue-700"
-          >
-            <ClipboardCopy className="h-3.5 w-3.5" />
-          </button>
+          {/* 次级轻量复制按钮：仅复制批改提示词 */}
+          <CopyButton
+            text={() => {
+              if (questions.length === 0) {
+                throw new Error('当前筛选下暂无题目，请先切回「标准档」');
+              }
+              return prebuiltPrompt;
+            }}
+            label="复制批改词"
+            copiedLabel="已复制"
+            title="仅复制批改提示词"
+            aria-label="仅复制批改提示词"
+            onCopied={() =>
+              showToast(`已复制当前试卷完整批改指令（${questions.length} 题）`, 'success')
+            }
+            onError={(err) => {
+              if (questions.length === 0) {
+                showToast(
+                  err instanceof Error ? err.message : '当前筛选下暂无题目，请先切回「标准档」',
+                  'error',
+                );
+              } else {
+                setCopyFallbackOpen(true);
+              }
+            }}
+            className="rounded-2xl px-3 shadow-2xs data-[status=idle]:border-slate-200/90 data-[status=idle]:bg-white/90 data-[status=idle]:text-slate-700 data-[status=idle]:hover:bg-white data-[status=idle]:hover:text-blue-700"
+          />
 
           {/* 次级按钮：上传手写 PDF 本地存档 */}
           <button
@@ -594,14 +581,24 @@ export function SubmissionGraderPanel({
               >
                 关闭
               </button>
-              <button
-                type="button"
-                onClick={handleFallbackCopyNow}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-blue-700"
-              >
-                <ClipboardCopy className="h-3.5 w-3.5" />
-                点我立即复制全部
-              </button>
+              <CopyButton
+                text={prebuiltPrompt}
+                label="点我立即复制全部"
+                copiedLabel="已复制全部"
+                onMouseDown={() => {
+                  if (fallbackTextareaRef.current) {
+                    fallbackTextareaRef.current.focus();
+                    fallbackTextareaRef.current.select();
+                    fallbackTextareaRef.current.setSelectionRange(0, prebuiltPrompt.length);
+                  }
+                }}
+                onCopied={() => {
+                  setCopyFallbackOpen(false);
+                  showToast('已成功复制全部批改指令！', 'success');
+                }}
+                onError={() => showToast('请长按上方文本框全选并手动复制', 'info')}
+                className="shadow-sm data-[status=idle]:border-blue-600 data-[status=idle]:bg-blue-600 data-[status=idle]:text-white data-[status=idle]:hover:bg-blue-700 data-[status=idle]:hover:text-white"
+              />
             </div>
           </div>
         </div>

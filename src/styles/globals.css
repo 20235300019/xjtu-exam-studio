@@ -2,6 +2,11 @@
 @import "katex/dist/katex.min.css";
 @import "./print.css";
 
+:root {
+  --spring: cubic-bezier(.3, 1.45, .5, 1);
+  --ease: cubic-bezier(.16, 1, .3, 1);
+}
+
 @layer base {
   html,
   body,
@@ -13,6 +18,82 @@
     font-family:
       -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
       "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+  }
+}
+
+@keyframes ring-squash {
+  40% {
+    scale: 1.08 0.94;
+  }
+}
+
+@keyframes chip-in {
+  from {
+    scale: 0.6;
+    opacity: 0;
+  }
+}
+
+.copy-morph-clip {
+  transition:
+    scale 300ms var(--ease),
+    opacity 250ms var(--ease);
+}
+
+.copy-morph-check {
+  stroke-dasharray: 16;
+  stroke-dashoffset: 16;
+  transition:
+    stroke-dashoffset 200ms var(--ease) 0ms,
+    opacity 150ms var(--ease) 0ms;
+}
+
+.copy-morph-check[data-copied="true"] {
+  stroke-dashoffset: 0;
+  transition:
+    stroke-dashoffset 350ms var(--ease) 100ms,
+    opacity 180ms var(--ease) 100ms;
+}
+
+.copy-morph-text {
+  transition:
+    translate 400ms var(--spring),
+    opacity 300ms var(--ease);
+}
+
+.plan-ring {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  width: calc((100% - (var(--plan-count) - 1) * var(--plan-gap)) / var(--plan-count));
+  translate: calc(var(--plan-index) * (100% + var(--plan-gap))) 0;
+  transition: translate 500ms var(--spring);
+}
+
+.plan-ring[data-ready="false"] {
+  transition: none;
+}
+
+.plan-ring--squash {
+  animation: ring-squash 500ms var(--ease);
+}
+
+.tag-chip-in {
+  animation: chip-in 320ms var(--spring);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .copy-morph-clip,
+  .copy-morph-check,
+  .copy-morph-text,
+  .plan-ring,
+  .tag-chip-in,
+  .ui-motion-control {
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
   }
 }
 

@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { AlertCircle, ChevronDown, ChevronUp, Printer, ShieldAlert, Target, X } from 'lucide-react';
 import { computeMistakeSeverity, type MistakeSeverity } from '@/core';
 import { MascotSticker } from '@/components/mascot/MascotSticker';
 import { QuestionCard } from '@/components/question/QuestionCard';
+import { TagPicker } from '@/components/ui/TagPicker';
 import { useQuestionActions } from '@/hooks/useQuestionActions';
 import { openOfflinePrintPaper } from '@/services/pdf-exporter';
 import { db, nowIso } from '@/storage';
@@ -25,10 +26,21 @@ export function MistakesPage() {
   const [weakExpanded, setWeakExpanded] = useState(false);
   const [pitfallExpanded, setPitfallExpanded] = useState(false);
   const [selectedKp, setSelectedKp] = useState<string | null>(null);
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+
+  useEffect(() => {
+    setSelectedTags([]);
+    setSelectedKp(null);
+  }, [activeCourseId]);
 
   const course = useLiveQuery(
     () => (activeCourseId ? db.courses.get(activeCourseId) : undefined),
     [activeCourseId],
+  );
+  const chapters = useLiveQuery(
+    () => (activeCourseId ? db.chapters.where('course_id').equals(activeCourseId).sortBy('chapter_no') : []),
+    [activeCourseId],
+    [],
   );
   const questions = useLiveQuery(
     () => (activeCourseId ? db.questions.where('course_id').equals(activeCourseId).toArray() : []),
@@ -93,13 +105,64 @@ export function MistakesPage() {
       });
   }, [questions, attemptsDesc]);
 
+  const { filterTagOptions, chapterLabelToNo } = useMemo(() => {
+    const chTitleMap = new Map(chapters.map((c) => [c.chapter_no, c.title]));
+    const chapterNos = Array.from(new Set(allMistakes.map((m) => m.question.chapter_no))).sort(
+      (a, b) => a - b,
+    );
+    const chMap = new Map<string, number>();
+    const chapterOptions = chapterNos.map((no) => {
+      const title = chTitleMap.get(no);
+      const label = title ? `第${no}章 · ${title}` : `第${no}章`;
+      chMap.set(label, no);
+      return label;
+    });
+
+    const reasonSet = new Set<string>();
+    for (const m of allMistakes) {
+      for (const att of m.history) {
+        if (!Array.isArray(att.error_tags)) continue;
+        for (const t of att.error_tags) {
+          const clean = t.trim();
+          if (clean) reasonSet.add(`#${clean}`);
+        }
+      }
+    }
+
+    return {
+      filterTagOptions: [...chapterOptions, ...Array.from(reasonSet)],
+      chapterLabelToNo: chMap,
+    };
+  }, [chapters, allMistakes]);
+
   const visibleMistakes = useMemo(() => {
+    const selectedChapters = new Set<number>();
+    const selectedReasons = new Set<string>();
+
+    for (const tag of selectedTags) {
+      const chNo = chapterLabelToNo.get(tag);
+      if (typeof chNo === 'number') {
+        selectedChapters.add(chNo);
+      } else {
+        selectedReasons.add(tag.startsWith('#') ? tag.slice(1) : tag);
+      }
+    }
+
     return allMistakes.filter((m) => {
       if (sevFilter !== 'all' && m.severity.severity !== sevFilter) return false;
       if (selectedKp && m.question.knowledge_point !== selectedKp) return false;
+      if (selectedChapters.size > 0 && !selectedChapters.has(m.question.chapter_no)) return false;
+      if (selectedReasons.size > 0) {
+        const hasMatchedReason = m.history.some(
+          (h) =>
+            Array.isArray(h.error_tags) &&
+            h.error_tags.some((t) => selectedReasons.has(t.trim())),
+        );
+        if (!hasMatchedReason) return false;
+      }
       return true;
     });
-  }, [allMistakes, sevFilter, selectedKp]);
+  }, [allMistakes, sevFilter, selectedKp, selectedTags, chapterLabelToNo]);
 
   const handleDeleteErrorTag = async (tagToRemove: string) => {
     if (!activeCourseId) return;
@@ -332,6 +395,17 @@ export function MistakesPage() {
         </section>
       )}
 
+      {/* 章节 / 错因标签筛选栏（iPad 竖屏下默认单行可折叠，不挤压下方错题阅读区） */}
+      {filterTagOptions.length > 0 && (
+        <TagPicker
+          options={filterTagOptions}
+          selected={selectedTags}
+          onChange={setSelectedTags}
+          placeholder="按章节或 #错因标签 筛选错题（支持多选）..."
+          collapsible
+        />
+      )}
+
       {/* 严重度分层筛选条 */}
       <div className="flex flex-wrap items-center gap-2">
         {SEVERITY_TABS.map((t) => {
@@ -408,7 +482,9 @@ export function MistakesPage() {
             />
             <p className="font-semibold text-slate-700">当前待攻克错题已清零，状态太棒了！</p>
             <p className="mt-1 text-xs text-slate-400">
-              {selectedKp ? '可点击上方「清除考点筛选」查看其余错题' : '保持节奏，继续巩固高频考点吧～'}
+              {selectedKp || selectedTags.length > 0
+                ? '可清除考点或标签筛选后查看其余错题'
+                : '保持节奏，继续巩固高频考点吧～'}
             </p>
           </div>
         )}
