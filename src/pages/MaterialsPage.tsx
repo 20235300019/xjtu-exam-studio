@@ -10,10 +10,14 @@ import {
   FolderOpen,
   Globe,
   HardDriveDownload,
+  Lightbulb,
   Loader2,
   Search,
   Trash2,
+  X,
 } from 'lucide-react';
+import { MascotSticker } from '@/components/mascot/MascotSticker';
+import { KnowledgeHubPage } from '@/pages/KnowledgeHubPage';
 import {
   browseMaterials,
   downloadMaterialAsBlob,
@@ -27,11 +31,52 @@ import {
 import { createUuid, db, loadAppSettings, nowIso } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
 
-export function MaterialsPage() {
-  const { showToast, setActiveView } = useAppStore();
+const PROXY_BANNER_STORAGE_KEY = 'xjtu_exam_studio_hide_proxy_banner';
+
+function getCourseQuickKeywords(courseId: string, courseName = ''): string[] {
+  const key = `${courseId} ${courseName}`.toLowerCase();
+  if (key.includes('calc') || key.includes('高数')) {
+    return ['高数 期中真题', '高数 期末模拟卷', '极限与连续', '中值定理', '不定积分'];
+  }
+  if (key.includes('linalg') || key.includes('线代')) {
+    return ['线性代数 期中真题', '线性代数 期末模拟', '矩阵与行列式', '特征值与对角化'];
+  }
+  if (key.includes('chem') || key.includes('大化') || key.includes('化学')) {
+    return ['大学化学 期末真题', '化学热力学', '化学平衡', '电化学与氧化还原'];
+  }
+  if (key.includes('cs') || key.includes('机') || key.includes('c语言')) {
+    return ['C语言 期末真题', '指针与链表', '结构体与文件', '上机模拟题'];
+  }
+  const base = courseName.trim() || '期末复习';
+  return [`${base} 期中真题`, `${base} 期末模拟卷`, `${base} 讲义`, `${base} 复习笔记`];
+}
+
+export function MaterialsPage({
+  initialSection = 'materials',
+}: {
+  initialSection?: 'materials' | 'knowledge';
+}) {
+  const { activeCourseId, showToast, setActiveView } = useAppStore();
+  const [section, setSection] = useState<'materials' | 'knowledge'>(initialSection);
   const [tab, setTab] = useState<'search' | 'browse' | 'offline'>('search');
+
+  useEffect(() => {
+    setSection(initialSection);
+  }, [initialSection]);
   const [source, setSource] = useState<MaterialSource>('zyxf');
   const [proxyUrl, setProxyUrl] = useState('');
+  const [proxyBannerDismissed, setProxyBannerDismissed] = useState(() => {
+    try {
+      return localStorage.getItem(PROXY_BANNER_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const activeCourse = useLiveQuery(
+    () => (activeCourseId ? db.courses.get(activeCourseId) : undefined),
+    [activeCourseId],
+  );
 
   // 搜索状态
   const [query, setQuery] = useState('');
@@ -62,8 +107,9 @@ export function MaterialsPage() {
     loadAppSettings().then((s) => setProxyUrl(s.materials_proxy_url || ''));
   }, []);
 
-  const handleSearch = async () => {
-    const q = query.trim();
+  const handleSearch = async (overrideQuery?: string) => {
+    const q = (overrideQuery ?? query).trim();
+    if (overrideQuery !== undefined) setQuery(overrideQuery);
     if (!q) {
       showToast('请输入搜索关键词（如：线性代数、高等数学、大学化学）', 'error');
       return;
@@ -206,10 +252,63 @@ export function MaterialsPage() {
     );
   };
 
+  const hasSearchOrList =
+    tab !== 'search' || Boolean(searchResults.zyxf || searchResults.pkxdt);
+
   return (
-    <div className="space-y-5">
-      {/* 顶部检索与代理状态提示 */}
-      <section className="space-y-4 rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
+    <div className="relative space-y-5">
+      {/* 底层冷灰蓝线稿背景（底部水平居中，柔化径向渐隐遮罩） */}
+      {section === 'materials' && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed bottom-0 left-1/2 z-0 -translate-x-1/2"
+        >
+          <MascotSticker
+            src="/bg/materials-lineart.png"
+            alt=""
+            className={`w-[85vw] max-w-[660px] max-h-[58vh] object-contain object-bottom mix-blend-multiply contrast-125 transition-opacity duration-300 [mask-image:radial-gradient(ellipse_at_50%_50%,black_65%,transparent_100%)] [-webkit-mask-image:radial-gradient(ellipse_at_50%_50%,black_65%,transparent_100%)] ${
+              hasSearchOrList ? 'opacity-[0.10]' : 'opacity-[0.32]'
+            }`}
+          />
+        </div>
+      )}
+
+      {/* 顶部合并切换：双学辅资料库 / 速查卡 & AI笔记 */}
+      <div className="relative z-10 inline-flex rounded-full bg-white/85 p-1 shadow-[0_2px_12px_rgba(15,23,42,0.04)] backdrop-blur-md">
+        <button
+          type="button"
+          onClick={() => setSection('materials')}
+          className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+            section === 'materials'
+              ? 'bg-blue-100/80 text-blue-700'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <FolderOpen className="h-3.5 w-3.5" />
+          双学辅资料库
+        </button>
+        <button
+          type="button"
+          onClick={() => setSection('knowledge')}
+          className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+            section === 'knowledge'
+              ? 'bg-blue-100/80 text-blue-700'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <Lightbulb className="h-3.5 w-3.5" />
+          速查卡 &amp; AI笔记
+        </button>
+      </div>
+
+      {section === 'knowledge' ? (
+        <div className="relative z-10">
+          <KnowledgeHubPage />
+        </div>
+      ) : (
+        <div className="relative z-10 space-y-4">
+          {/* 顶部检索主卡片（微透硫酸纸毛玻璃质感） */}
+      <section className="space-y-4 rounded-3xl border border-white/80 bg-white/78 p-6 shadow-sm backdrop-blur-xl">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
@@ -240,19 +339,38 @@ export function MaterialsPage() {
           </div>
         </div>
 
-        {!proxyUrl && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-900">
-            <span className="flex items-center gap-2">
-              <Globe className="h-4 w-4 shrink-0 text-amber-600" />
-              尚未配置 Cloudflare Worker 代理：纯浏览器直连可能触发跨域拦截（部署 0 元代理仅需 1 分钟，代码位于仓库 proxy/cf-worker）。
+        {!proxyUrl && !proxyBannerDismissed && (
+          <div className="flex items-center justify-between gap-2 rounded-2xl bg-stone-100/80 px-3.5 py-2 text-xs text-stone-600">
+            <span className="flex min-w-0 items-center gap-2 truncate">
+              <Globe className="h-3.5 w-3.5 shrink-0 text-stone-500" />
+              <span className="truncate">
+                尚未配置 Cloudflare Worker 代理，直连可能触发跨域拦截
+              </span>
             </span>
-            <button
-              type="button"
-              onClick={() => setActiveView('library')}
-              className="font-semibold text-blue-700 underline"
-            >
-              去配置代理 →
-            </button>
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setActiveView('library')}
+                className="font-semibold text-blue-700 hover:underline"
+              >
+                去配置 →
+              </button>
+              <button
+                type="button"
+                aria-label="关闭代理提示"
+                onClick={() => {
+                  setProxyBannerDismissed(true);
+                  try {
+                    localStorage.setItem(PROXY_BANNER_STORAGE_KEY, '1');
+                  } catch {
+                    // 忽略隐私模式存储限制
+                  }
+                }}
+                className="rounded-full p-1 text-stone-400 transition hover:bg-stone-200/70 hover:text-stone-700"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         )}
 
@@ -274,7 +392,7 @@ export function MaterialsPage() {
           <button
             type="button"
             disabled={searching}
-            onClick={handleSearch}
+            onClick={() => void handleSearch()}
             className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
           >
             {searching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}
@@ -282,12 +400,14 @@ export function MaterialsPage() {
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+        <div className="flex flex-wrap items-center gap-2 border-t border-slate-100/80 pt-3">
           <button
             type="button"
             onClick={() => setTab('search')}
-            className={`rounded-xl px-3 py-1.5 text-xs font-semibold ${
-              tab === 'search' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'
+            className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+              tab === 'search'
+                ? 'bg-blue-100/80 text-blue-700'
+                : 'bg-slate-100/80 text-slate-600 hover:bg-slate-200/70'
             }`}
           >
             联合检索结果
@@ -326,40 +446,58 @@ export function MaterialsPage() {
         </div>
       </section>
 
-      {/* Tab 1: 双源联合搜索结果 */}
-      {tab === 'search' && (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {[
-            { key: 'zyxf' as const, title: '仲英学辅 (zyxf.top)', data: searchResults.zyxf },
-            { key: 'pkxdt' as const, title: '彭康学导团 (v2.pkxdt.cn)', data: searchResults.pkxdt },
-          ].map((col) => (
-            <section
-              key={col.key}
-              className="space-y-2.5 rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(15,23,42,0.04)]"
-            >
-              <h3 className="text-sm font-bold text-slate-900">{col.title}</h3>
-              {!col.data ? (
-                <div className="rounded-xl bg-slate-50 p-6 text-center text-xs text-slate-400">
-                  输入关键词后点击「双源联合检索」
-                </div>
-              ) : col.data.error ? (
-                <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
-                  {col.data.error}
-                </div>
-              ) : col.data.folders.length === 0 && col.data.files.length === 0 ? (
-                <div className="rounded-xl bg-slate-50 p-6 text-center text-xs text-slate-400">
-                  未找到匹配资料
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {col.data.folders.map(renderItemRow)}
-                  {col.data.files.map(renderItemRow)}
-                </div>
-              )}
-            </section>
-          ))}
-        </div>
-      )}
+      {/* Tab 1: 双源联合搜索结果（未搜索前仅在搜索卡下方排一行半透快捷词胶囊，把下半屏留给线稿呼吸） */}
+      {tab === 'search' &&
+        (!searchResults.zyxf && !searchResults.pkxdt ? (
+          <div className="flex flex-wrap items-center gap-2 px-1">
+            <span className="text-xs font-medium text-slate-400">快捷检索：</span>
+            {getCourseQuickKeywords(activeCourseId, activeCourse?.short_name || activeCourse?.name).map(
+              (kw) => (
+                <button
+                  key={kw}
+                  type="button"
+                  disabled={searching}
+                  onClick={() => void handleSearch(kw)}
+                  className="rounded-full border border-white/80 bg-white/70 px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs backdrop-blur-md transition hover:bg-blue-50/90 hover:text-blue-700 disabled:opacity-50"
+                >
+                  {kw}
+                </button>
+              ),
+            )}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {[
+              { key: 'zyxf' as const, title: '仲英学辅 (zyxf.top)', data: searchResults.zyxf },
+              { key: 'pkxdt' as const, title: '彭康学导团 (v2.pkxdt.cn)', data: searchResults.pkxdt },
+            ].map((col) => (
+              <section
+                key={col.key}
+                className="space-y-2.5 rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(15,23,42,0.04)]"
+              >
+                <h3 className="text-sm font-bold text-slate-900">{col.title}</h3>
+                {!col.data ? (
+                  <div className="rounded-xl bg-slate-50 p-6 text-center text-xs text-slate-400">
+                    检索中...
+                  </div>
+                ) : col.data.error ? (
+                  <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
+                    {col.data.error}
+                  </div>
+                ) : col.data.folders.length === 0 && col.data.files.length === 0 ? (
+                  <div className="rounded-xl bg-slate-50 p-6 text-center text-xs text-slate-400">
+                    未找到匹配资料
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {col.data.folders.map(renderItemRow)}
+                    {col.data.files.map(renderItemRow)}
+                  </div>
+                )}
+              </section>
+            ))}
+          </div>
+        ))}
 
       {/* Tab 2: 目录层级浏览 */}
       {tab === 'browse' && (
@@ -474,6 +612,8 @@ export function MaterialsPage() {
             </div>
           )}
         </section>
+      )}
+        </div>
       )}
     </div>
   );

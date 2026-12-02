@@ -109,7 +109,7 @@ export function buildPrintablePaperContentHtml(opts: PrintablePaperOptions): str
     }
 
     for (const { question: q, extraNote } of list) {
-      const hideMeta = sec === 'blind_mix' && blindHideMeta;
+      const hideMeta = Boolean(blindHideMeta);
       const optsArr = Array.isArray(q.options) ? q.options : [];
       let workspaceHtml = '';
       if (!withSolutions) {
@@ -127,7 +127,7 @@ export function buildPrintablePaperContentHtml(opts: PrintablePaperOptions): str
           <div class="q-head">
             <span class="q-num">第 ${globalIdx++} 题</span>
             <span class="tag tag-type">${escapeHtml(TYPE_LABELS[q.q_type] || q.q_type)}</span>
-            ${q.source_detail ? `<span class="tag tag-src">${escapeHtml(q.source_detail)}</span>` : ''}
+            ${!hideMeta && q.source_detail ? `<span class="tag tag-src">${escapeHtml(q.source_detail)}</span>` : ''}
             ${
               !hideMeta
                 ? `<span class="tag tag-kp">第${q.chapter_no}章 · ${escapeHtml(q.knowledge_point)}</span>`

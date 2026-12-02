@@ -16,7 +16,7 @@ import {
   resolveTargetWeekendPlanId,
 } from '@/core';
 import { DEMO_COURSE_PACK } from '@/services/demo-pack';
-import { buildCopyableContextPrompt } from '@/services/ai-client';
+import { buildCopyableContextPrompt } from '@/services/gemini-collab';
 import { formatBytes } from '@/services/materials-client';
 import {
   BackupBundleSchema,

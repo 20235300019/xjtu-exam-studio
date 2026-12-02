@@ -131,6 +131,11 @@ export function KnowledgeHubPage() {
                       {note.question_id}
                     </span>
                   )}
+                  {note.pitfall_tag && (
+                    <span className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800">
+                      #{note.pitfall_tag}
+                    </span>
+                  )}
                   <span>{note.model_used || 'AI 助教'}</span>
                   <span>· {note.created_at.slice(0, 16).replace('T', ' ')}</span>
                 </div>
@@ -150,6 +155,11 @@ export function KnowledgeHubPage() {
                 <blockquote className="border-l-2 border-indigo-300 bg-indigo-50/40 px-3 py-1.5 text-xs text-slate-600">
                   划选片段：{note.selected_text}
                 </blockquote>
+              )}
+              {note.summary && (
+                <div className="rounded-xl bg-indigo-50/80 px-3 py-2 text-xs font-bold text-indigo-950">
+                  💡 {note.summary}
+                </div>
               )}
               <div className="rounded-xl bg-blue-50/70 p-3 text-sm font-semibold text-blue-950">
                 问：{note.user_question}

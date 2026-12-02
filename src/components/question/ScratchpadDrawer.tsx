@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Eraser, Grid3X3, PenTool, RotateCcw, Sparkles, Trash2 } from 'lucide-react';
+import { Download, Eraser, Grid3X3, PenTool, RotateCcw, Trash2 } from 'lucide-react';
 
 interface StrokePoint {
   x: number;
@@ -46,16 +46,15 @@ function drawSegment(
 
 interface ScratchpadDrawerProps {
   questionId: string;
-  onDiagnoseWithAi?: (pngDataUrl: string) => void;
 }
 
 /**
  * 轻量 Apple Pencil / 触控笔 / 鼠标草稿板
  * - 增量绘制新线段（O(1) 渲染，写满整页依然跟手）
  * - 按 questionId 自动保留笔迹，收起草稿板不丢失
- * - 支持压感与「仅手写笔防掌压误触」模式
+ * - 支持压感、「仅手写笔防掌压误触」模式与本地导出 PNG 图片
  */
-export function ScratchpadDrawer({ questionId, onDiagnoseWithAi }: ScratchpadDrawerProps) {
+export function ScratchpadDrawer({ questionId }: ScratchpadDrawerProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const strokesRef = useRef<Stroke[]>(scratchpadCache.get(questionId) ?? []);
   const activeStrokeRef = useRef<Stroke | null>(null);
@@ -173,9 +172,9 @@ export function ScratchpadDrawer({ questionId, onDiagnoseWithAi }: ScratchpadDra
     redrawAll();
   };
 
-  const handleExportForAi = () => {
+  const handleExportImage = () => {
     const canvas = canvasRef.current;
-    if (!canvas || !onDiagnoseWithAi) return;
+    if (!canvas) return;
     const out = document.createElement('canvas');
     out.width = canvas.width;
     out.height = canvas.height;
@@ -184,7 +183,11 @@ export function ScratchpadDrawer({ questionId, onDiagnoseWithAi }: ScratchpadDra
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, out.width, out.height);
     ctx.drawImage(canvas, 0, 0);
-    onDiagnoseWithAi(out.toDataURL('image/png'));
+    const dataUrl = out.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = `${questionId}-scratchpad.png`;
+    a.click();
   };
 
   return (
@@ -227,17 +230,16 @@ export function ScratchpadDrawer({ questionId, onDiagnoseWithAi }: ScratchpadDra
         </div>
 
         <div className="flex items-center gap-1.5">
-          {onDiagnoseWithAi && (
-            <button
-              type="button"
-              disabled={strokeCount === 0}
-              onClick={handleExportForAi}
-              className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 font-semibold text-white hover:bg-indigo-700 disabled:opacity-40"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              AI 诊断草稿
-            </button>
-          )}
+          <button
+            type="button"
+            disabled={strokeCount === 0}
+            onClick={handleExportImage}
+            title="导出草稿为 PNG 图片"
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+          >
+            <Download className="h-3.5 w-3.5" />
+            导出图片
+          </button>
           <button
             type="button"
             onClick={() => setPenOnly((v) => !v)}

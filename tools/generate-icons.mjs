@@ -1,7 +1,7 @@
 /**
  * 零依赖高清应用图标生成器（纯 Node.js zlib 生成真彩色 RGBA PNG + Windows ICO）
  * 生成路径：
- * - public/icons/icon-192.png, icon-512.png, apple-touch-icon.png（iPadOS 主屏幕必需 PNG）
+ * - public/icons/pwa-192.png, pwa-512.png, apple-touch-icon.png（iPadOS/PWA 必须为纯色不透明底）
  * - src-tauri/icons/32x32.png, 128x128.png, 128x128@2x.png, icon.png, icon.ico
  */
 import fs from 'node:fs';
@@ -77,8 +77,8 @@ function blend(dst, idx, r, g, b, a) {
   dst[idx + 3] = Math.round(Math.min(255, dst[idx + 3] + alpha * (255 - dst[idx + 3])));
 }
 
-/** 绘制与 icon.svg 一致的高清矢量抗锯齿图标 */
-function renderIconPng(size) {
+/** 绘制与 icon.svg 一致的高清矢量抗锯齿图标；opaque=true 时铺满纯色不透明渐变底（适配 iPadOS 主屏幕） */
+function renderIconPng(size, { opaque = false } = {}) {
   const rgba = Buffer.alloc(size * size * 4);
   const scale = size / 512;
   const aa = Math.max(1.2, 1.8 / scale);
@@ -89,10 +89,13 @@ function renderIconPng(size) {
       const py = (y + 0.5) / scale;
       const idx = (y * size + x) * 4;
 
-      // 1. 蓝紫渐变圆角底板
-      const bgD = roundedRectSdf(px, py, 256, 256, 252, 252, 112);
-      const bgCov = Math.max(0, Math.min(1, 0.5 - bgD / aa));
-      if (bgCov <= 0) continue;
+      // 1. 蓝紫渐变底板（PWA/iPadOS 采用全铺满不透明底，桌面图标采用圆角底）
+      let bgCov = 1;
+      if (!opaque) {
+        const bgD = roundedRectSdf(px, py, 256, 256, 252, 252, 112);
+        bgCov = Math.max(0, Math.min(1, 0.5 - bgD / aa));
+        if (bgCov <= 0) continue;
+      }
 
       const t = Math.max(0, Math.min(1, (px + py) / 1024));
       const bgR = 29 + (67 - 29) * t;
@@ -101,7 +104,7 @@ function renderIconPng(size) {
       rgba[idx] = Math.round(bgR);
       rgba[idx + 1] = Math.round(bgG);
       rgba[idx + 2] = Math.round(bgB);
-      rgba[idx + 3] = Math.round(bgCov * 255);
+      rgba[idx + 3] = opaque ? 255 : Math.round(bgCov * 255);
 
       // 2. 内层半透明试卷框 + 白描边
       const cardD = roundedRectSdf(px, py, 256, 256, 140, 156, 34);
@@ -173,14 +176,16 @@ fs.mkdirSync(tauriIconsDir, { recursive: true });
 
 const png32 = renderIconPng(32);
 const png128 = renderIconPng(128);
-const png180 = renderIconPng(180);
-const png192 = renderIconPng(192);
 const png256 = renderIconPng(256);
 const png512 = renderIconPng(512);
 
-fs.writeFileSync(path.join(publicIconsDir, 'apple-touch-icon.png'), png180);
-fs.writeFileSync(path.join(publicIconsDir, 'icon-192.png'), png192);
-fs.writeFileSync(path.join(publicIconsDir, 'icon-512.png'), png512);
+const pwa180 = renderIconPng(180, { opaque: true });
+const pwa192 = renderIconPng(192, { opaque: true });
+const pwa512 = renderIconPng(512, { opaque: true });
+
+fs.writeFileSync(path.join(publicIconsDir, 'apple-touch-icon.png'), pwa180);
+fs.writeFileSync(path.join(publicIconsDir, 'pwa-192.png'), pwa192);
+fs.writeFileSync(path.join(publicIconsDir, 'pwa-512.png'), pwa512);
 
 fs.writeFileSync(path.join(tauriIconsDir, '32x32.png'), png32);
 fs.writeFileSync(path.join(tauriIconsDir, '128x128.png'), png128);

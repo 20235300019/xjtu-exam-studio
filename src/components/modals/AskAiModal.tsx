@@ -1,41 +1,35 @@
-import { useState } from 'react';
-import { Check, ClipboardCopy, Loader2, Save, Send, Sparkles, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import {
+  Check,
+  CheckCircle2,
+  ClipboardCheck,
+  ClipboardCopy,
+  ExternalLink,
+  Eye,
+  Loader2,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { RichText } from '@/components/math/RichText';
-import { askAiQuestion, buildCopyableContextPrompt } from '@/services/ai-client';
-import { createUuid, db, loadAppSettings, nowIso } from '@/storage';
+import {
+  archiveQaFromText,
+  buildGeminiQaArchivePrompt,
+  copyTextPreservingGesture,
+  openExternalGeminiUrl,
+  resolveAiAskPrompt,
+  savePendingAiAskDraft,
+} from '@/services/gemini-collab';
+import { loadAppSettings, nowIso } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
-import type { QuestionRecord } from '@/types';
+import { DEFAULT_APP_SETTINGS, type QuestionRecord } from '@/types';
 
 const QUICK_PROMPTS = [
+  '请结合本题考点，分步讲透解题思路与易错点',
   '请一步步讲透我划选的这一步为什么成立？',
   '考场上看到这类题，第一步怎么想到这个切入点？',
   '请独立重新演算，核验原解析有没有笔误或更简便做法',
-  '请帮我总结这道题的考场避坑口诀与常见变式',
 ];
-
-async function copyToClipboardSafe(text: string): Promise<boolean> {
-  if (navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      // 降级
-    }
-  }
-  try {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.setAttribute('readonly', '');
-    ta.style.cssText = 'position:fixed;top:-9999px;opacity:0;';
-    document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand('copy');
-    ta.remove();
-    return ok;
-  } catch {
-    return false;
-  }
-}
 
 export interface AskAiModalProps {
   open: boolean;
@@ -43,7 +37,8 @@ export interface AskAiModalProps {
   courseName: string;
   question?: QuestionRecord | null;
   selectedText?: string;
-  scratchpadImageBase64?: string;
+  initialPrompt?: string;
+  autoOpenPaste?: boolean;
   onClose: () => void;
 }
 
@@ -53,109 +48,181 @@ export function AskAiModal({
   courseName,
   question,
   selectedText = '',
-  scratchpadImageBase64,
+  initialPrompt,
+  autoOpenPaste = false,
   onClose,
 }: AskAiModalProps) {
-  const { showToast, setActiveView } = useAppStore();
-  const [prompt, setPrompt] = useState(
-    scratchpadImageBase64
-      ? '请看我手写的草稿演算过程，帮我指出哪一步写错了或者卡在了哪里，并给出正确后续推导。'
-      : selectedText
-        ? '请详细解释我划选的这一步为什么成立，以及考试时怎么想到这一步。'
-        : '',
-  );
-  const [loading, setLoading] = useState(false);
+  const { showToast } = useAppStore();
+  const manualTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const fallbackTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const [prompt, setPrompt] = useState('');
+  const [readingClip, setReadingClip] = useState(false);
   const [answer, setAnswer] = useState('');
+  const [answerSummary, setAnswerSummary] = useState('');
+  const [answerPitfallTag, setAnswerPitfallTag] = useState('');
   const [usedModel, setUsedModel] = useState('');
-  const [errorMsg, setErrorMsg] = useState('');
   const [savedId, setSavedId] = useState('');
   const [manualMode, setManualMode] = useState(false);
   const [manualAnswer, setManualAnswer] = useState('');
+  const [syncPitfallTag, setSyncPitfallTag] = useState(true);
+  const [showPreview, setShowPreview] = useState(false);
+  const [copyFallbackText, setCopyFallbackText] = useState('');
 
-  if (!open) return null;
+  // 提前同步保持配置在内存中，避免点击跳转时因 await 丢失 iPadOS Safari 手势
+  const appSettings = useLiveQuery(() => loadAppSettings(), [], DEFAULT_APP_SETTINGS);
 
-  const handleAsk = async () => {
-    const qText = prompt.trim() || '请详细讲解本题核心思路与考场易错点。';
-    setLoading(true);
-    setErrorMsg('');
-    try {
-      const settings = await loadAppSettings();
-      const res = await askAiQuestion({
-        settings,
+  useEffect(() => {
+    if (!open) return;
+    setPrompt(initialPrompt ?? '');
+    setManualMode(Boolean(autoOpenPaste));
+    setManualAnswer('');
+    setSyncPitfallTag(true);
+    setShowPreview(false);
+    setAnswer('');
+    setAnswerSummary('');
+    setAnswerPitfallTag('');
+    setUsedModel('');
+    setSavedId('');
+    setCopyFallbackText('');
+  }, [open, question?.id, selectedText, initialPrompt, autoOpenPaste]);
+
+  const effectivePrompt = useMemo(
+    () => resolveAiAskPrompt(prompt, { selectedText }),
+    [prompt, selectedText],
+  );
+
+  const fullContextPrompt = useMemo(
+    () =>
+      buildGeminiQaArchivePrompt({
         courseName,
         question,
         selectedText,
-        userPrompt: qText,
-        scratchpadImageBase64,
-      });
-      setAnswer(res.answer);
-      setUsedModel(res.model);
+        userPrompt: effectivePrompt,
+      }),
+    [courseName, question, selectedText, effectivePrompt],
+  );
 
-      // 自动归档进本机 IndexedDB qa_notes
-      const ts = nowIso();
-      const id = createUuid();
-      await db.qa_notes.put({
-        id,
-        course_id: courseId,
-        question_id: question?.id ?? null,
-        selected_text: selectedText.trim(),
-        user_question: qText,
-        ai_answer: res.answer,
-        model_used: res.model,
-        created_at: ts,
-        updated_at: ts,
-        deleted_at: null,
+  if (!open) return null;
+
+  const runArchiveFromText = async (rawText: string) => {
+    try {
+      const res = await archiveQaFromText(rawText, {
+        courseId,
+        fallbackQuestionId: question?.id ?? null,
+        fallbackQuestionText: effectivePrompt,
+        selectedText,
+        modelLabel: 'Gemini App 协同',
+        syncPitfallTag,
       });
-      setSavedId(id);
-      showToast('AI 解答完成并已自动归档至「AI 疑难问答笔记」', 'success');
+      setAnswer(res.aiAnswer);
+      setAnswerSummary(res.summary);
+      setAnswerPitfallTag(res.pitfallTag);
+      setUsedModel('Gemini App 协同');
+      setSavedId(res.id);
+      setManualMode(false);
+      setShowPreview(false);
+
+      const tagHint = res.pitfallTag ? `（已提取避坑标签 #${res.pitfallTag}）` : '';
+      showToast(`已归档至本题笔记${tagHint}`, 'success');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
-    } finally {
-      setLoading(false);
+      showToast(err instanceof Error ? err.message : '归档失败', 'error');
     }
   };
 
-  const handleCopyPrompt = async () => {
-    const text = buildCopyableContextPrompt({
+  /** 主按钮：同步复制完整上下文 + sessionStorage 暂存 + 展开粘贴归档视图 + 跳转 Gemini */
+  const handleCopyAndJumpGemini = () => {
+    const copyRes = copyTextPreservingGesture(fullContextPrompt);
+    savePendingAiAskDraft({
+      courseId,
       courseName,
-      question,
-      selectedText,
-      userPrompt: prompt,
+      questionId: question?.id ?? null,
+      questionTitle: question
+        ? question.knowledge_point
+          ? `${question.id} · ${question.knowledge_point}`
+          : question.id
+        : courseName,
+      selectedText: selectedText.trim(),
+      promptText: effectivePrompt,
+      createdAt: nowIso(),
     });
-    const ok = await copyToClipboardSafe(text);
-    showToast(
-      ok
-        ? '已复制带完整题干与解析的提问词，直接粘贴给任意 AI 即可！'
-        : '复制失败，请手动选中复制',
-      ok ? 'success' : 'error',
-    );
+    setManualMode(true);
+    openExternalGeminiUrl(appSettings.gemini_app_url);
+
+    if (copyRes.syncCopied) {
+      showToast('已复制完整上下文并跳转 Gemini，切回后直接粘贴即可归档！', 'success');
+    } else if (copyRes.asyncCopyPromise) {
+      copyRes.asyncCopyPromise.then((ok) => {
+        if (ok) {
+          showToast('已复制完整上下文并跳转 Gemini，切回后直接粘贴即可归档！', 'success');
+        } else {
+          setCopyFallbackText(fullContextPrompt);
+        }
+      });
+    } else {
+      setCopyFallbackText(fullContextPrompt);
+    }
   };
 
-  const handleSaveManual = async () => {
-    const qText = prompt.trim() || '手动归档疑难笔记';
-    if (!manualAnswer.trim()) {
-      showToast('请先粘贴或输入解答内容', 'error');
+  /** 次级按钮：仅复制上下文 */
+  const handleCopyPromptOnly = () => {
+    const copyRes = copyTextPreservingGesture(fullContextPrompt);
+    if (copyRes.syncCopied) {
+      showToast('已复制带完整题干与解析的上下文提问！', 'success');
       return;
     }
-    const ts = nowIso();
-    const id = createUuid();
-    await db.qa_notes.put({
-      id,
-      course_id: courseId,
-      question_id: question?.id ?? null,
-      selected_text: selectedText.trim(),
-      user_question: qText,
-      ai_answer: manualAnswer.trim(),
-      model_used: '手动归档',
-      created_at: ts,
-      updated_at: ts,
-      deleted_at: null,
-    });
-    setAnswer(manualAnswer.trim());
-    setUsedModel('手动归档');
-    setSavedId(id);
-    setManualMode(false);
-    showToast('已手动归档至「AI 疑难问答笔记」', 'success');
+    if (copyRes.asyncCopyPromise) {
+      copyRes.asyncCopyPromise.then((ok) => {
+        if (ok) {
+          showToast('已复制带完整题干与解析的上下文提问！', 'success');
+        } else {
+          setCopyFallbackText(fullContextPrompt);
+        }
+      });
+      return;
+    }
+    setCopyFallbackText(fullContextPrompt);
+  };
+
+  const handleFallbackCopyNow = async () => {
+    if (fallbackTextareaRef.current) {
+      fallbackTextareaRef.current.focus();
+      fallbackTextareaRef.current.select();
+      fallbackTextareaRef.current.setSelectionRange(0, copyFallbackText.length);
+    }
+    const res = copyTextPreservingGesture(copyFallbackText);
+    const asyncOk = res.asyncCopyPromise ? await res.asyncCopyPromise : false;
+    if (res.syncCopied || asyncOk) {
+      setCopyFallbackText('');
+      showToast('已复制全部上下文！', 'success');
+    } else {
+      showToast('请长按上方文本框全选复制', 'info');
+    }
+  };
+
+  /** 切回后一键从剪贴板读取并解析归档 */
+  const handleReadClipboardAndArchive = async () => {
+    if (!navigator.clipboard?.readText) {
+      showToast('当前浏览器不支持直接读取剪贴板，请长按下方文本框「粘贴」后点击上传归档', 'info');
+      manualTextareaRef.current?.focus();
+      return;
+    }
+    setReadingClip(true);
+    try {
+      const clipText = await navigator.clipboard.readText();
+      if (!clipText.trim()) {
+        showToast('剪贴板为空，请先在 Gemini 中复制回答或归档代码块', 'error');
+        manualTextareaRef.current?.focus();
+        return;
+      }
+      setManualAnswer(clipText);
+      await runArchiveFromText(clipText);
+    } catch {
+      showToast('剪贴板读取受限，请直接长按下方文本框「粘贴」后点击上传归档', 'info');
+      manualTextareaRef.current?.focus();
+    } finally {
+      setReadingClip(false);
+    }
   };
 
   return (
@@ -170,11 +237,12 @@ export function AskAiModal({
         aria-modal="true"
         className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
       >
+        {/* 弹窗头部 */}
         <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
           <div>
             <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
               <Sparkles className="h-4 w-4 text-blue-600" />
-              {scratchpadImageBase64 ? 'AI 诊断手写草稿' : 'AI 课程助教 · 划词/单题追问'}
+              AI 课程助教 · 划词/单题追问
             </h3>
             <p className="mt-1 text-xs text-slate-500">
               {question
@@ -199,19 +267,6 @@ export function AskAiModal({
             </div>
           )}
 
-          {scratchpadImageBase64 && (
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-2">
-              <div className="mb-1 text-[11px] font-semibold text-slate-500">
-                已附带你的 Apple Pencil 草稿截图（仅 Gemini 原生模式支持识图）：
-              </div>
-              <img
-                src={scratchpadImageBase64}
-                alt="手写草稿"
-                className="max-h-40 rounded-lg border border-slate-200 bg-white object-contain"
-              />
-            </div>
-          )}
-
           {/* 快捷追问胶囊 */}
           <div className="flex flex-wrap gap-1.5">
             {QUICK_PROMPTS.map((qp) => (
@@ -219,7 +274,11 @@ export function AskAiModal({
                 key={qp}
                 type="button"
                 onClick={() => setPrompt(qp)}
-                className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] text-slate-700 hover:border-blue-300 hover:bg-blue-50"
+                className={`rounded-full border px-2.5 py-1 text-[11px] transition ${
+                  prompt === qp
+                    ? 'border-blue-400 bg-blue-50 font-semibold text-blue-700'
+                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 hover:bg-blue-50'
+                }`}
               >
                 {qp}
               </button>
@@ -230,94 +289,169 @@ export function AskAiModal({
             rows={3}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            placeholder="输入你的追问（例如：为什么这一步可以直接把特征值提出来？）..."
+            placeholder="输入你的追问（留空将自动按「请结合本题考点，分步讲透解题思路与易错点」提问）..."
             className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm focus:border-blue-500 focus:bg-white focus:outline-none"
           />
 
+          {/* 操作按钮栏：左下轻量次级按钮，右下主推 Gemini 协同 */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={handleCopyPrompt}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                onClick={handleCopyPromptOnly}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900"
               >
                 <ClipboardCopy className="h-3.5 w-3.5" />
-                复制上下文提问（零配置兜底）
+                仅复制上下文
               </button>
               <button
                 type="button"
                 onClick={() => setManualMode((v) => !v)}
                 className="text-xs font-medium text-slate-500 hover:text-blue-600"
               >
-                {manualMode ? '收起手动归档' : '手动粘贴回答归档'}
+                {manualMode ? '收起粘贴归档' : '手动粘贴归档'}
               </button>
             </div>
 
             <button
               type="button"
-              disabled={loading}
-              onClick={handleAsk}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-blue-700 disabled:opacity-60"
+              onClick={handleCopyAndJumpGemini}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-blue-600/20 transition hover:bg-blue-700 active:scale-[0.98]"
             >
-              {loading ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  AI 思考推导中...
-                </>
-              ) : (
-                <>
-                  <Send className="h-3.5 w-3.5" />
-                  发送给 AI 并自动归档
-                </>
-              )}
+              <ExternalLink className="h-3.5 w-3.5" />
+              📋 复制上下文并跳转 Gemini
             </button>
           </div>
 
-          {errorMsg && (
-            <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
-              <div className="font-semibold">{errorMsg}</div>
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  setActiveView('library');
-                }}
-                className="mt-1.5 font-semibold text-blue-700 underline"
-              >
-                前往「课程包 &amp; 设置」配置 Gemini / DeepSeek API Key →
-              </button>
+          {copyFallbackText && (
+            <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs">
+              <div className="font-semibold text-amber-900">
+                剪贴板写入受限，请点击下方按钮手动复制上下文：
+              </div>
+              <textarea
+                ref={fallbackTextareaRef}
+                readOnly
+                rows={4}
+                value={copyFallbackText}
+                onFocus={(e) => e.currentTarget.select()}
+                className="w-full rounded-lg border border-amber-200 bg-white p-2 font-mono text-[11px] text-slate-700"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCopyFallbackText('')}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-slate-600"
+                >
+                  关闭
+                </button>
+                <button
+                  type="button"
+                  onClick={handleFallbackCopyNow}
+                  className="rounded-lg bg-blue-600 px-3 py-1 font-semibold text-white hover:bg-blue-700"
+                >
+                  点我立即复制全部
+                </button>
+              </div>
             </div>
           )}
 
+          {/* 切回一键粘贴归档区域 */}
           {manualMode && (
-            <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+            <div className="space-y-2.5 rounded-2xl border border-indigo-200/80 bg-indigo-50/40 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-indigo-950">
+                  📥 切回一键归档至本题 AI 笔记
+                </span>
+                <button
+                  type="button"
+                  disabled={readingClip}
+                  onClick={handleReadClipboardAndArchive}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:opacity-60"
+                >
+                  {readingClip ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <ClipboardCheck className="h-3.5 w-3.5" />
+                  )}
+                  📥 一键读取剪贴板并归档
+                </button>
+              </div>
+
               <textarea
-                rows={4}
+                ref={manualTextareaRef}
+                rows={5}
                 value={manualAnswer}
                 onChange={(e) => setManualAnswer(e.target.value)}
-                placeholder="把你在外部 AI 得到的解答粘贴到这里，一键绑定本题归档进本地离线笔记（支持 LaTeX）..."
-                className="w-full rounded-lg border border-slate-200 bg-white p-2.5 text-xs focus:border-blue-500 focus:outline-none"
+                placeholder="支持直接粘贴 [XJTU_QA_ARCHIVE]...[/XJTU_QA_ARCHIVE] 归档块或整段 Gemini 回复；若无结构化标记则自动按纯文本普通笔记归档（保留 Markdown 与 LaTeX 公式）..."
+                className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs leading-relaxed text-slate-800 focus:border-blue-500 focus:outline-none"
               />
-              <button
-                type="button"
-                onClick={handleSaveManual}
-                className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white"
-              >
-                <Save className="h-3.5 w-3.5" />
-                保存到疑难问答笔记
-              </button>
+
+              {showPreview && manualAnswer.trim() && (
+                <div className="rounded-xl border border-slate-200 bg-white p-3">
+                  <div className="mb-1 text-[11px] font-semibold text-slate-500">
+                    Markdown + KaTeX 渲染预览：
+                  </div>
+                  <RichText text={manualAnswer} className="text-sm text-slate-800" />
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-slate-600">
+                    <input
+                      type="checkbox"
+                      checked={syncPitfallTag}
+                      onChange={(e) => setSyncPitfallTag(e.target.checked)}
+                      className="h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    />
+                    <span>同步提取的避坑标签（若有）</span>
+                  </label>
+                  {manualAnswer.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setShowPreview((v) => !v)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      <Eye className="h-3 w-3" />
+                      {showPreview ? '收起预览' : '预览 KaTeX 排版'}
+                    </button>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  disabled={!manualAnswer.trim()}
+                  onClick={() => runArchiveFromText(manualAnswer)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  ✅ 上传归档
+                </button>
+              </div>
             </div>
           )}
 
           {answer && (
             <div className="space-y-2 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4">
-              <div className="flex items-center justify-between text-xs text-emerald-800">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-800">
                 <span className="inline-flex items-center gap-1 font-bold">
                   <Check className="h-3.5 w-3.5" />
                   AI 助教解答（{usedModel}）
                 </span>
-                {savedId && <span className="text-[11px] text-emerald-700">✓ 已归档至本地笔记</span>}
+                <div className="flex items-center gap-2">
+                  {answerPitfallTag && (
+                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+                      #{answerPitfallTag}
+                    </span>
+                  )}
+                  {savedId && <span className="text-[11px] text-emerald-700">✓ 已归档至本地笔记</span>}
+                </div>
               </div>
+              {answerSummary && (
+                <div className="rounded-lg bg-white/90 px-3 py-1.5 text-xs font-bold text-indigo-950">
+                  💡 {answerSummary}
+                </div>
+              )}
               <RichText text={answer} className="text-sm text-slate-800" />
             </div>
           )}

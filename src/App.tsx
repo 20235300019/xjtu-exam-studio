@@ -2,15 +2,14 @@ import { useEffect } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { AppShell } from '@/components/layout/AppShell';
 import { ErrorBoundary } from '@/components/layout/ErrorBoundary';
+import { PwaUpdatePrompt } from '@/components/layout/PwaUpdatePrompt';
 import { AskAiModal } from '@/components/modals/AskAiModal';
 import { SelectionPopover } from '@/components/modals/SelectionPopover';
 import { PrintPaperOverlay } from '@/components/print/PrintPaperOverlay';
 import { OverviewPage } from '@/pages/OverviewPage';
 import { DailyPracticePage } from '@/pages/DailyPracticePage';
 import { QuestionBankPage } from '@/pages/QuestionBankPage';
-import { PaperBuilderPage } from '@/pages/PaperBuilderPage';
 import { MistakesPage } from '@/pages/MistakesPage';
-import { KnowledgeHubPage } from '@/pages/KnowledgeHubPage';
 import { MaterialsPage } from '@/pages/MaterialsPage';
 import { LibrarySettingsPage } from '@/pages/LibrarySettingsPage';
 import { db, requestPersistentStorage } from '@/storage';
@@ -57,11 +56,11 @@ export function App() {
       case 'bank':
         return <QuestionBankPage />;
       case 'builder':
-        return <PaperBuilderPage />;
+        return <QuestionBankPage initialTab="builder" />;
       case 'mistakes':
         return <MistakesPage />;
       case 'knowledge':
-        return <KnowledgeHubPage />;
+        return <MaterialsPage initialSection="knowledge" />;
       case 'materials':
         return <MaterialsPage />;
       case 'library':
@@ -80,14 +79,15 @@ export function App() {
             onAskAi={({ selectedText, question }) => openAskAi({ selectedText, question })}
           />
 
-          {/* 全局 AI 助教问答弹窗（支持划词 / 整题 / Apple Pencil 草稿识图） */}
+          {/* 全局 AI 助教问答弹窗（支持划词 / 整题追问与本机 Gemini 协同） */}
           <AskAiModal
             open={Boolean(aiAskRequest)}
             courseId={aiAskRequest?.question?.course_id || activeCourse?.id || 'general'}
             courseName={activeCourse?.name || '期末复习'}
             question={aiAskRequest?.question}
             selectedText={aiAskRequest?.selectedText}
-            scratchpadImageBase64={aiAskRequest?.scratchpadImageBase64}
+            initialPrompt={aiAskRequest?.initialPrompt}
+            autoOpenPaste={aiAskRequest?.autoOpenPaste}
             onClose={closeAskAi}
           />
         </AppShell>
@@ -95,6 +95,9 @@ export function App() {
 
       {/* 当前页专用矢量打印容器（仅在 @media print 时显示） */}
       <PrintPaperOverlay />
+
+      {/* PWA 新版本轻量更新提示 */}
+      <PwaUpdatePrompt />
     </>
   );
 }

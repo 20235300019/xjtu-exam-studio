@@ -39,13 +39,15 @@ export const FavoriteRecordSchema = z.object({
 });
 export type FavoriteRecord = z.infer<typeof FavoriteRecordSchema>;
 
-/** AI 疑难问答笔记（支持 deleted_at 软删除） */
+/** AI 疑难问答笔记（支持 deleted_at 软删除，向后兼容 summary 与 pitfall_tag） */
 export const QaNoteRecordSchema = z.object({
   id: z.string().min(1),
   course_id: z.string().min(1),
   question_id: z.string().nullable().default(null),
   selected_text: z.string().default(''),
   user_question: z.string().min(1),
+  summary: z.string().optional(),
+  pitfall_tag: z.string().optional(),
   ai_answer: z.string().min(1),
   model_used: z.string().default(''),
   created_at: z.string(),

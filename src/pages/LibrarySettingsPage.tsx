@@ -18,6 +18,11 @@ import {
 import { exportPersonalBackupToBlob, importBackupFromFile } from '@/services/backup-io';
 import { DEMO_COURSE_PACK } from '@/services/demo-pack';
 import {
+  archiveQaFromText,
+  hasQaArchiveBlock,
+  importGeminiGradingJson,
+} from '@/services/gemini-collab';
+import {
   exportCoursePackToBlob,
   importCoursePackFromFile,
   importCoursePackFromUrl,
@@ -25,19 +30,19 @@ import {
 import { syncWithWebDav } from '@/services/webdav-sync';
 import {
   db,
+  detectPlatform,
   installCoursePack,
   loadAppSettings,
-  recordAttemptBatch,
   requestPersistentStorage,
   saveAppSettings,
   uninstallCoursePack,
   type StoragePersistenceStatus,
 } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
-import { DEFAULT_APP_SETTINGS, type AppSettings, type AttemptResult } from '@/types';
+import { DEFAULT_APP_SETTINGS, type AppSettings } from '@/types';
 
 export function LibrarySettingsPage() {
-  const { setActiveCourseId, showToast } = useAppStore();
+  const { activeCourseId, setActiveCourseId, showToast } = useAppStore();
   const packInputRef = useRef<HTMLInputElement | null>(null);
   const backupInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -52,6 +57,7 @@ export function LibrarySettingsPage() {
 
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
   const [storageStatus, setStorageStatus] = useState<StoragePersistenceStatus | null>(null);
+  const [isStandalone, setIsStandalone] = useState(() => detectPlatform().isStandalonePWA);
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [packUrl, setPackUrl] = useState('');
@@ -61,6 +67,13 @@ export function LibrarySettingsPage() {
   useEffect(() => {
     loadAppSettings().then(setSettings);
     requestPersistentStorage().then(setStorageStatus);
+
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(display-mode: standalone)');
+    const syncStandalone = () => setIsStandalone(detectPlatform().isStandalonePWA);
+    syncStandalone();
+    mq.addEventListener?.('change', syncStandalone);
+    return () => mq.removeEventListener?.('change', syncStandalone);
   }, []);
 
   const handleLoadDemo = async () => {
@@ -180,43 +193,30 @@ export function LibrarySettingsPage() {
 
   const handleBatchJsonGrading = async () => {
     try {
-      const parsed = JSON.parse(batchJsonText);
-      const records = Array.isArray(parsed.records) ? parsed.records : [];
-      if (records.length === 0) throw new Error('JSON 中缺少非空的 records 数组');
-      const allQs = await db.questions.toArray();
-      const qCourseMap = new Map(allQs.map((q) => [q.id, q.course_id]));
+      if (hasQaArchiveBlock(batchJsonText)) {
+        const qaRes = await archiveQaFromText(batchJsonText, {
+          courseId: activeCourseId || 'general',
+          modelLabel: 'Gemini App 协同',
+          syncPitfallTag: true,
+        });
+        setBatchJsonText('');
+        const tagPart = qaRes.pitfallTag ? `（已提取避坑标签 #${qaRes.pitfallTag}）` : '';
+        showToast(
+          `已识别 [XJTU_QA_ARCHIVE] 并归档至「${qaRes.questionId || 'AI 疑难问答笔记'}」${tagPart}`,
+          'success',
+        );
+        return;
+      }
 
-      const inputs = records
-        .map((r: Record<string, unknown>) => {
-          const qid = String(r.question_id || '');
-          const cid = qCourseMap.get(qid) || String(parsed.subject_id || parsed.course_id || '');
-          if (!qid || !cid) return null;
-          const res = String(r.result || 'wrong') as AttemptResult;
-          return {
-            question_id: qid,
-            course_id: cid,
-            plan_id: (r.plan_id as string) || (parsed.plan_id as string) || null,
-            result: ['correct', 'partial', 'careless', 'wrong'].includes(res) ? res : 'wrong',
-            score_ratio: typeof r.score_ratio === 'number' ? r.score_ratio : undefined,
-            error_tags: Array.isArray(r.error_tags) ? r.error_tags.map(String) : [],
-            feedback: String(r.feedback || ''),
-            user_answer_summary: String(r.user_answer_summary || ''),
-            pdf_ref: String(r.pdf_ref || parsed.pdf_ref || ''),
-          };
-        })
-        .filter((x: unknown): x is NonNullable<typeof x> => Boolean(x));
-
-      if (inputs.length === 0) throw new Error('未能匹配到本地题库中的题目 ID');
-
-      await recordAttemptBatch(inputs, {
-        planId: parsed.plan_id || undefined,
-        courseId: inputs[0].course_id,
-        markPlanGraded: parsed.mark_plan_graded !== false,
-      });
+      const res = await importGeminiGradingJson(batchJsonText, { refreshWeekend: true });
       setBatchJsonText('');
-      showToast(`已成功批量导入 ${inputs.length} 条批改记录！`, 'success');
+      const refreshSuffix =
+        res.refreshedWeeks.length > 0
+          ? `（已同步刷新第 ${res.refreshedWeeks.join('、')} 周周末卷）`
+          : '';
+      showToast(`${res.message}${refreshSuffix}`, 'success');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'JSON 批改导入失败', 'error');
+      showToast(err instanceof Error ? err.message : '导入失败', 'error');
     }
   };
 
@@ -436,7 +436,7 @@ export function LibrarySettingsPage() {
           </div>
         </div>
 
-        {storageStatus && (
+        {storageStatus && (storageStatus.persisted || !isStandalone) && (
           <div
             className={`mt-3 rounded-xl border px-3.5 py-2 text-xs ${
               storageStatus.persisted
@@ -462,97 +462,32 @@ export function LibrarySettingsPage() {
         <div>
           <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
             <HardDrive className="h-4 w-4 text-blue-600" />
-            AI 助教、双学辅代理与坚果云 WebDAV 云同步（全部仅存本机）
+            Gemini 协同跳转、双学辅代理与坚果云 WebDAV 云同步（全部仅存本机）
           </h3>
           <p className="mt-1 text-xs text-slate-500">
-            所有密钥仅保存在本设备 IndexedDB。iPad 与电脑配置同一套坚果云 WebDAV 账号即可一键互通进度！
+            所有本机配置与同步账号仅保存在当前设备 IndexedDB。iPad 与电脑配置同一套坚果云 WebDAV 账号即可一键互通进度！
           </p>
         </div>
 
-        {/* AI 配置 */}
+        {/* 本机 Gemini App 协同设置 */}
         <div className="grid grid-cols-1 gap-3.5 rounded-xl border border-slate-100 bg-slate-50/70 p-4 sm:grid-cols-2">
           <div className="col-span-full text-xs font-bold text-slate-700">✨ AI 助教设置</div>
-          <label className="space-y-1 text-xs font-medium text-slate-700">
-            <span>AI 服务提供方</span>
-            <select
-              value={settings.ai_provider}
-              onChange={(e) =>
-                setSettings({
-                  ...settings,
-                  ai_provider: e.target.value as AppSettings['ai_provider'],
-                })
-              }
+          <label className="col-span-full space-y-1 text-xs font-medium text-slate-700">
+            <span>Gemini App 跳转地址（选填）</span>
+            <input
+              type="text"
+              value={settings.gemini_app_url}
+              onChange={(e) => setSettings({ ...settings, gemini_app_url: e.target.value })}
+              placeholder="https://gemini.google.com/app"
               className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
-            >
-              <option value="gemini">Google Gemini 原生（支持手写 PDF 批改与草稿识图）</option>
-              <option value="openai_compat">OpenAI 兼容接口（DeepSeek / 通义千问等，国内直连）</option>
-            </select>
+            />
+            <p className="text-[11px] font-normal leading-relaxed text-slate-500">
+              默认通过网页链接唤起 Gemini；若 iPad 独立 PWA 模式下无法直接跳原生 App，可在 iPad 快捷指令新建“打开 Gemini”，将此处改为{' '}
+              <code className="rounded bg-slate-200/70 px-1 py-0.5 font-mono text-[10px] text-slate-700">
+                shortcuts://run-shortcut?name=你的指令名
+              </code>
+            </p>
           </label>
-
-          {settings.ai_provider === 'gemini' ? (
-            <>
-              <label className="space-y-1 text-xs font-medium text-slate-700">
-                <span>Gemini API Key</span>
-                <input
-                  type="password"
-                  value={settings.gemini_api_key}
-                  onChange={(e) => setSettings({ ...settings, gemini_api_key: e.target.value })}
-                  placeholder="AIza..."
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
-                />
-              </label>
-              <label className="space-y-1 text-xs font-medium text-slate-700">
-                <span>Gemini 模型名称</span>
-                <input
-                  type="text"
-                  list="gemini-model-presets"
-                  value={settings.gemini_model}
-                  onChange={(e) => setSettings({ ...settings, gemini_model: e.target.value })}
-                  placeholder="gemini-3.8-flash"
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
-                />
-                <datalist id="gemini-model-presets">
-                  <option value="gemini-3.8-flash" />
-                  <option value="gemini-3.6-flash" />
-                  <option value="gemini-flash-latest" />
-                  <option value="gemini-3-flash-preview" />
-                </datalist>
-              </label>
-            </>
-          ) : (
-            <>
-              <label className="space-y-1 text-xs font-medium text-slate-700">
-                <span>OpenAI 兼容 API Key</span>
-                <input
-                  type="password"
-                  value={settings.openai_api_key}
-                  onChange={(e) => setSettings({ ...settings, openai_api_key: e.target.value })}
-                  placeholder="sk-..."
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
-                />
-              </label>
-              <label className="space-y-1 text-xs font-medium text-slate-700">
-                <span>接口 Base URL</span>
-                <input
-                  type="url"
-                  value={settings.openai_base_url}
-                  onChange={(e) => setSettings({ ...settings, openai_base_url: e.target.value })}
-                  placeholder="https://api.deepseek.com/v1"
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
-                />
-              </label>
-              <label className="space-y-1 text-xs font-medium text-slate-700">
-                <span>模型名称</span>
-                <input
-                  type="text"
-                  value={settings.openai_model}
-                  onChange={(e) => setSettings({ ...settings, openai_model: e.target.value })}
-                  placeholder="deepseek-chat"
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
-                />
-              </label>
-            </>
-          )}
         </div>
 
         {/* 代理 + WebDAV 云同步配置 */}
@@ -648,7 +583,7 @@ export function LibrarySettingsPage() {
         <div className="flex items-center justify-between">
           <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
             <FileJson className="h-4 w-4 text-slate-600" />
-            批改 JSON 快捷导入（兼容 AGY 批改输出）
+            批改 JSON / AI 笔记归档快捷导入（兼容 AGY 批改与 [XJTU_QA_ARCHIVE]）
           </h3>
           <button
             type="button"
@@ -664,7 +599,7 @@ export function LibrarySettingsPage() {
               rows={5}
               value={batchJsonText}
               onChange={(e) => setBatchJsonText(e.target.value)}
-              placeholder='粘贴 { "plan_id": "LA-W11-D1", "records": [ { "question_id": "LA-C1-C01", "result": "wrong", "error_tags": ["符号漏写"] } ] }'
+              placeholder='粘贴批改 JSON（如 { "plan_id": "LA-W11-D1", "records": [...] }）或单题追问归档块 [XJTU_QA_ARCHIVE]...[/XJTU_QA_ARCHIVE]'
               className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-xs focus:border-blue-500 focus:bg-white focus:outline-none"
             />
             <button

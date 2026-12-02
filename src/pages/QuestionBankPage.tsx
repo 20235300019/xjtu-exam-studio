@@ -1,17 +1,23 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Search, ShoppingBasket } from 'lucide-react';
+import { BookOpen, Search, ShoppingBasket, SlidersHorizontal } from 'lucide-react';
 import { QuestionCard } from '@/components/question/QuestionCard';
 import { useQuestionActions } from '@/hooks/useQuestionActions';
+import { PaperBuilderPage } from '@/pages/PaperBuilderPage';
 import { db } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
 import { useBasketStore } from '@/stores/useBasketStore';
 
 const PAGE_SIZE = 30;
 
-export function QuestionBankPage() {
-  const { activeCourseId, setActiveView } = useAppStore();
+export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' | 'builder' }) {
+  const { activeCourseId } = useAppStore();
   const { byCourse, clearCourse } = useBasketStore();
+  const [subTab, setSubTab] = useState<'bank' | 'builder'>(initialTab);
+
+  useEffect(() => {
+    setSubTab(initialTab);
+  }, [initialTab]);
 
   const [chapter, setChapter] = useState('all');
   const [qType, setQType] = useState('all');
@@ -137,31 +143,70 @@ export function QuestionBankPage() {
 
   return (
     <div className="space-y-4">
-      {/* 试题篮浮条 */}
-      {basketList.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-900">
-          <span className="inline-flex items-center gap-2 font-semibold">
-            <ShoppingBasket className="h-4 w-4 text-violet-700" />
-            试题篮已选 {basketList.length} 题
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setActiveView('builder')}
-              className="rounded-lg bg-violet-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-800"
-            >
-              去自由组卷生成 PDF
-            </button>
-            <button
-              type="button"
-              onClick={() => clearCourse(activeCourseId)}
-              className="rounded-lg border border-violet-300 bg-white px-3 py-1.5 text-xs font-semibold text-violet-700"
-            >
-              清空
-            </button>
-          </div>
+      {/* 顶部合并切换：分类真题库 / 自由组卷 & 模考 */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex rounded-full bg-white p-1 shadow-[0_2px_12px_rgba(15,23,42,0.04)]">
+          <button
+            type="button"
+            onClick={() => setSubTab('bank')}
+            className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+              subTab === 'bank'
+                ? 'bg-slate-900 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <BookOpen className="h-3.5 w-3.5" />
+            分类真题库
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('builder')}
+            className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+              subTab === 'builder'
+                ? 'bg-slate-900 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            自由组卷 &amp; 模考
+            {basketList.length > 0 && (
+              <span className="rounded-full bg-violet-500 px-1.5 py-0.2 text-[10px] text-white">
+                {basketList.length}
+              </span>
+            )}
+          </button>
         </div>
-      )}
+      </div>
+
+      {subTab === 'builder' ? (
+        <PaperBuilderPage />
+      ) : (
+        <>
+          {/* 试题篮浮条 */}
+          {basketList.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-3xl bg-violet-50/90 px-4 py-3 text-sm text-violet-900 shadow-[0_2px_12px_rgba(109,40,217,0.06)]">
+              <span className="inline-flex items-center gap-2 font-semibold">
+                <ShoppingBasket className="h-4 w-4 text-violet-700" />
+                试题篮已选 {basketList.length} 题
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSubTab('builder')}
+                  className="rounded-xl bg-violet-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-800"
+                >
+                  去自由组卷生成 PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => clearCourse(activeCourseId)}
+                  className="rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-violet-700 shadow-2xs"
+                >
+                  清空
+                </button>
+              </div>
+            </div>
+          )}
 
       {/* 筛选栏 */}
       <div className="grid grid-cols-2 gap-2.5 rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(15,23,42,0.04)] md:grid-cols-7">
@@ -288,6 +333,8 @@ export function QuestionBankPage() {
       </div>
 
       {modals}
+        </>
+      )}
     </div>
   );
 }

@@ -1,12 +1,5 @@
-export type AiProvider = 'gemini' | 'openai_compat';
-
 export interface AppSettings {
-  ai_provider: AiProvider;
-  gemini_api_key: string;
-  gemini_model: string;
-  openai_base_url: string;
-  openai_api_key: string;
-  openai_model: string;
+  gemini_app_url: string;
   materials_proxy_url: string;
   webdav_url: string;
   webdav_username: string;
@@ -18,12 +11,7 @@ export interface AppSettings {
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
-  ai_provider: 'gemini',
-  gemini_api_key: '',
-  gemini_model: 'gemini-3.8-flash',
-  openai_base_url: 'https://api.deepseek.com/v1',
-  openai_api_key: '',
-  openai_model: 'deepseek-chat',
+  gemini_app_url: 'https://gemini.google.com/app',
   materials_proxy_url: '',
   webdav_url: 'https://dav.jianguoyun.com/dav/',
   webdav_username: '',

@@ -20,7 +20,8 @@ interface ToastState {
 export interface AiAskRequest {
   question?: QuestionRecord | null;
   selectedText?: string;
-  scratchpadImageBase64?: string;
+  initialPrompt?: string;
+  autoOpenPaste?: boolean;
 }
 
 interface AppStoreState {

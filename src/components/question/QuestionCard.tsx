@@ -1,19 +1,24 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
   Eye,
   EyeOff,
   HelpCircle,
+  MoreHorizontal,
   PenTool,
   Search,
   ShoppingBasket,
   Sparkles,
   Star,
+  Trash2,
   XCircle,
 } from 'lucide-react';
 import { RichText } from '@/components/math/RichText';
 import { ScratchpadDrawer } from '@/components/question/ScratchpadDrawer';
+import { db, nowIso } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
 import type { AttemptRecord, AttemptResult, QuestionRecord, QuestionType } from '@/types';
 
@@ -74,14 +79,41 @@ export function QuestionCard({
   onFindSimilar,
   onExamPickOption,
 }: QuestionCardProps) {
-  const { openAskAi } = useAppStore();
+  const { openAskAi, showToast } = useAppStore();
   const [showSolution, setShowSolution] = useState(defaultShowSolution);
   const [showScratchpad, setShowScratchpad] = useState(false);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [qaExpanded, setQaExpanded] = useState(true);
+  const [collapsedNoteIds, setCollapsedNoteIds] = useState<Record<string, boolean>>({});
   const [pickedOpt, setPickedOpt] = useState<string | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const qaNotes = useLiveQuery(
+    async () => {
+      if (examLocked) return [];
+      const rows = (await db.qa_notes.where('question_id').equals(question.id).toArray()).filter(
+        (n) => !n.deleted_at,
+      );
+      return rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
+    },
+    [question.id, examLocked],
+    [],
+  );
 
   useEffect(() => {
     setShowSolution(defaultShowSolution);
   }, [defaultShowSolution]);
+
+  useEffect(() => {
+    if (!showMoreMenu) return;
+    const onDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setShowMoreMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [showMoreMenu]);
 
   const diff = DIFF_META[question.difficulty] ?? DIFF_META[2];
   const latestBadge = latestAttempt ? RESULT_META[latestAttempt.result] : null;
@@ -89,6 +121,16 @@ export function QuestionCard({
 
   const expectedAnswerLetter = question.answer.trim().charAt(0).toUpperCase();
   const pickedIsCorrect = pickedOpt !== null && expectedAnswerLetter === pickedOpt;
+
+  const stateCardCls = examLocked
+    ? 'bg-white'
+    : latestAttempt?.result === 'correct'
+      ? 'border-l-4 border-emerald-400/60 bg-white/90 opacity-80 saturate-75 hover:opacity-100 hover:saturate-100'
+      : latestAttempt?.result === 'careless' || latestAttempt?.result === 'partial'
+        ? 'border-l-4 border-amber-500 bg-white'
+        : latestAttempt?.result === 'wrong'
+          ? 'border-l-4 border-rose-500 bg-white'
+          : 'bg-white';
 
   const handleOptionClick = (optText: string) => {
     const letter = optText.trim().charAt(0).toUpperCase();
@@ -103,37 +145,30 @@ export function QuestionCard({
   return (
     <article
       data-question-id={question.id}
-      className="print-avoid-break rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(15,23,42,0.04)] transition hover:shadow-[0_6px_22px_rgba(15,23,42,0.07)] sm:p-6"
+      className={`print-avoid-break scroll-mt-20 rounded-3xl p-5 shadow-[0_2px_14px_rgba(15,23,42,0.04)] transition hover:shadow-[0_6px_22px_rgba(15,23,42,0.07)] sm:p-6 ${stateCardCls}`}
     >
-      {/* 顶部标签栏 */}
+      {/* 顶部标签栏（弱化内部编号与年份来源，高频操作收进大热区···菜单） */}
       <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
         {typeof indexNo === 'number' && (
           <span className="text-sm font-bold text-blue-700">第 {indexNo} 题</span>
         )}
-        <span className="rounded-md bg-blue-50 px-2 py-0.5 font-medium text-blue-700">
+        <span className="rounded-full bg-blue-50 px-2.5 py-0.5 font-medium text-blue-700">
           {TYPE_LABELS[question.q_type] ?? question.q_type}
         </span>
-        <span className={`rounded-md border px-2 py-0.5 font-medium ${diff.cls}`}>
+        <span className={`rounded-full border px-2.5 py-0.5 font-medium ${diff.cls}`}>
           {diff.text}
         </span>
         {question.frequency >= 4 && !hideMeta && !examLocked && (
-          <span className="rounded-md bg-amber-50 px-2 py-0.5 font-semibold text-amber-700">
+          <span className="rounded-full bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-700">
             {'★'.repeat(Math.min(5, question.frequency))} 高频
           </span>
         )}
         {!hideMeta && !examLocked ? (
-          <>
-            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-700">
-              第{question.chapter_no}章 · {question.knowledge_point}
-            </span>
-            {question.source_detail && (
-              <span className="rounded-md bg-violet-50 px-2 py-0.5 text-violet-700">
-                {question.source_detail}
-              </span>
-            )}
-          </>
+          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-slate-700">
+            第{question.chapter_no}章 · {question.knowledge_point}
+          </span>
         ) : (
-          <span className="rounded-md bg-amber-100 px-2 py-0.5 font-medium text-amber-800">
+          <span className="rounded-full bg-amber-100 px-2.5 py-0.5 font-medium text-amber-800">
             {examLocked ? '模拟考场闭卷中' : '盲测隐藏考点'}
           </span>
         )}
@@ -144,55 +179,75 @@ export function QuestionCard({
           </span>
         )}
 
-        <div className="no-print ml-auto flex items-center gap-1">
-          <span className="mr-1 font-mono text-[11px] text-slate-400">{question.id}</span>
+        <span className="font-mono text-[11px] text-slate-300">#{question.id}</span>
+
+        <div ref={menuRef} className="no-print relative ml-auto flex items-center gap-1">
           <button
             type="button"
             onClick={() => setShowScratchpad((v) => !v)}
             title="打开/收起 Apple Pencil 手写草稿板"
-            className={`rounded-lg p-1.5 transition ${
+            className={`flex h-9 w-9 items-center justify-center rounded-full transition ${
               showScratchpad
                 ? 'bg-blue-100 text-blue-700'
-                : 'text-slate-400 hover:bg-slate-100 hover:text-slate-600'
+                : 'text-slate-400 hover:bg-[#F4F6F8] hover:text-slate-700'
             }`}
           >
             <PenTool className="h-4 w-4" />
           </button>
-          {!hideSimilarBtn && !examLocked && onFindSimilar && (
-            <button
-              type="button"
-              onClick={onFindSimilar}
-              title="查找同考点类似题二次检验"
-              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-violet-50 hover:text-violet-700"
-            >
-              <Search className="h-4 w-4" />
-            </button>
-          )}
+
           <button
             type="button"
-            onClick={onToggleFavorite}
-            title={isFavorite ? '取消收藏' : '收藏好题'}
-            className={`rounded-lg p-1.5 transition ${
-              isFavorite
-                ? 'bg-amber-50 text-amber-500'
-                : 'text-slate-400 hover:bg-slate-100 hover:text-slate-600'
+            onClick={() => setShowMoreMenu((v) => !v)}
+            title="更多操作（收藏 / 查类似 / 试题篮）"
+            className={`flex h-9 w-9 items-center justify-center rounded-full transition ${
+              showMoreMenu || isFavorite || inBasket
+                ? 'bg-[#F4F6F8] text-slate-700'
+                : 'text-slate-400 hover:bg-[#F4F6F8] hover:text-slate-700'
             }`}
           >
-            <Star className={`h-4 w-4 ${isFavorite ? 'fill-amber-400' : ''}`} />
+            <MoreHorizontal className="h-4 w-4" />
           </button>
-          {onToggleBasket && (
-            <button
-              type="button"
-              onClick={onToggleBasket}
-              title={inBasket ? '移出试题篮' : '加入试题篮'}
-              className={`rounded-lg p-1.5 transition ${
-                inBasket
-                  ? 'bg-violet-100 text-violet-700'
-                  : 'text-slate-400 hover:bg-slate-100 hover:text-slate-600'
-              }`}
-            >
-              <ShoppingBasket className="h-4 w-4" />
-            </button>
+
+          {showMoreMenu && (
+            <div className="absolute top-10 right-0 z-20 w-40 rounded-2xl bg-white p-1.5 text-xs shadow-lg ring-1 ring-slate-900/5">
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleFavorite();
+                  setShowMoreMenu(false);
+                }}
+                className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left font-medium text-slate-700 transition hover:bg-[#F4F6F8]"
+              >
+                <Star className={`h-3.5 w-3.5 ${isFavorite ? 'fill-amber-400 text-amber-500' : 'text-slate-400'}`} />
+                {isFavorite ? '取消收藏' : '收藏好题'}
+              </button>
+              {!hideSimilarBtn && !examLocked && onFindSimilar && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onFindSimilar();
+                    setShowMoreMenu(false);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left font-medium text-slate-700 transition hover:bg-[#F4F6F8]"
+                >
+                  <Search className="h-3.5 w-3.5 text-violet-600" />
+                  查类似题
+                </button>
+              )}
+              {onToggleBasket && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onToggleBasket();
+                    setShowMoreMenu(false);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left font-medium text-slate-700 transition hover:bg-[#F4F6F8]"
+                >
+                  <ShoppingBasket className={`h-3.5 w-3.5 ${inBasket ? 'text-violet-700' : 'text-slate-400'}`} />
+                  {inBasket ? '移出试题篮' : '加入试题篮'}
+                </button>
+              )}
+            </div>
           )}
         </div>
       </div>
@@ -279,26 +334,124 @@ export function QuestionCard({
         )}
 
       {/* Apple Pencil 手写草稿板 */}
-      {showScratchpad && (
-        <ScratchpadDrawer
-          questionId={question.id}
-          onDiagnoseWithAi={(png) =>
-            openAskAi({ question, scratchpadImageBase64: png })
-          }
-        />
-      )}
+      {showScratchpad && <ScratchpadDrawer questionId={question.id} />}
 
-      {/* 答案与解析区 */}
+      {/* 答案与解析区（折入年份来源，减少题干顶部噪音） */}
       {!examLocked && showSolution && (
-        <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5 text-sm">
-          <div className="mb-1.5 flex items-baseline gap-2">
-            <span className="shrink-0 font-bold text-emerald-800">【参考答案】</span>
-            <RichText text={question.answer} className="font-medium text-emerald-950" />
+        <div className="mt-4 rounded-2xl bg-emerald-50/70 p-4 text-sm">
+          <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2">
+            <div className="flex items-baseline gap-2">
+              <span className="shrink-0 font-bold text-emerald-800">【参考答案】</span>
+              <RichText text={question.answer} className="font-medium text-emerald-950" />
+            </div>
+            {!hideMeta && question.source_detail && (
+              <span className="text-[11px] text-slate-400">来源：{question.source_detail}</span>
+            )}
           </div>
           {question.analysis && (
             <div className="mt-2 border-t border-emerald-200/70 pt-2">
               <div className="mb-1 text-xs font-bold text-emerald-800">【详细解析】</div>
               <RichText text={question.analysis} className="text-slate-800" />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 本题已归档的 AI 问答笔记（支持摘要扫视、正文展开及 Markdown/KaTeX 渲染） */}
+      {!examLocked && qaNotes.length > 0 && (
+        <div className="no-print mt-3 rounded-2xl border border-indigo-100 bg-indigo-50/45 px-3.5 py-2.5 text-xs">
+          <button
+            type="button"
+            onClick={() => setQaExpanded((v) => !v)}
+            className="flex w-full items-center justify-between gap-2 text-left"
+          >
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              <span className="inline-flex shrink-0 items-center gap-1.5 font-bold text-indigo-950">
+                <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
+                本题 AI 问答笔记（{qaNotes.length}）
+              </span>
+              {!qaExpanded && (qaNotes[0].summary || qaNotes[0].user_question) && (
+                <span className="truncate rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-medium text-indigo-800">
+                  💡 {qaNotes[0].summary || qaNotes[0].user_question}
+                </span>
+              )}
+            </div>
+            <ChevronDown
+              className={`h-3.5 w-3.5 shrink-0 text-indigo-600 transition-transform duration-200 ${
+                qaExpanded ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+
+          {qaExpanded && (
+            <div className="mt-2.5 space-y-2.5 border-t border-indigo-100/80 pt-2.5">
+              {qaNotes.map((note) => {
+                const bodyCollapsed = Boolean(collapsedNoteIds[note.id]);
+                return (
+                  <div
+                    key={note.id}
+                    className="space-y-1.5 rounded-xl bg-white/95 p-3 shadow-[0_1px_4px_rgba(15,23,42,0.03)]"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="rounded bg-indigo-50 px-1.5 py-0.5 font-medium text-indigo-700">
+                          {note.model_used || 'AI 助教'}
+                        </span>
+                        {note.pitfall_tag && (
+                          <span className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800">
+                            #{note.pitfall_tag}
+                          </span>
+                        )}
+                        <span>{note.created_at.slice(0, 16).replace('T', ' ')}</span>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCollapsedNoteIds((prev) => ({
+                              ...prev,
+                              [note.id]: !prev[note.id],
+                            }))
+                          }
+                          className="rounded px-1.5 py-0.5 text-[11px] font-medium text-indigo-600 hover:bg-indigo-50"
+                        >
+                          {bodyCollapsed ? '展开解析' : '收起正文'}
+                        </button>
+                        <button
+                          type="button"
+                          title="删除该条 AI 笔记"
+                          onClick={async () => {
+                            const ts = nowIso();
+                            await db.qa_notes.update(note.id, { deleted_at: ts, updated_at: ts });
+                            showToast('已删除该条 AI 问答笔记');
+                          }}
+                          className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {note.summary && (
+                      <div className="rounded-lg bg-indigo-50/70 px-2.5 py-1.5 text-xs font-bold text-indigo-950">
+                        💡 {note.summary}
+                      </div>
+                    )}
+
+                    {!bodyCollapsed && (
+                      <>
+                        {note.selected_text && (
+                          <div className="border-l-2 border-indigo-300 bg-indigo-50/40 px-2 py-1 text-[11px] text-slate-600">
+                            划选：{note.selected_text}
+                          </div>
+                        )}
+                        <div className="font-semibold text-blue-950">问：{note.user_question}</div>
+                        <RichText text={note.ai_answer} className="text-sm text-slate-800" />
+                      </>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>

@@ -7,11 +7,13 @@ import {
   CheckCircle2,
   Clock,
   Flame,
+  Info,
   PackagePlus,
   Sparkles,
   Target,
 } from 'lucide-react';
 import { computeCoursePressureStats } from '@/core';
+import { MascotSticker } from '@/components/mascot/MascotSticker';
 import { QuestionCard } from '@/components/question/QuestionCard';
 import { useQuestionActions } from '@/hooks/useQuestionActions';
 import { DEMO_COURSE_PACK } from '@/services/demo-pack';
@@ -23,10 +25,43 @@ import {
   updatePlanStatus,
 } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
+import type { ScheduleProfile } from '@/types';
+
+/** 根据排班记录时间推算当前自然日历对应的周次 */
+function computeCalendarScheduleWeek(profile: ScheduleProfile | null | undefined): number {
+  if (!profile) return 1;
+  const baseWeek = profile.current_week || profile.start_week || 1;
+  if (!profile.updated_at) return baseWeek;
+  const baseDate = new Date(profile.updated_at);
+  if (Number.isNaN(baseDate.getTime())) return baseWeek;
+
+  const getMondayMs = (d: Date) => {
+    const copy = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    const day = (copy.getDay() + 6) % 7;
+    copy.setDate(copy.getDate() - day);
+    return copy.getTime();
+  };
+  const diffWeeks = Math.round(
+    (getMondayMs(new Date()) - getMondayMs(baseDate)) / (7 * 86_400_000),
+  );
+  const estimated = baseWeek + Math.max(0, diffWeeks);
+  return Math.min(profile.end_week || estimated, Math.max(profile.start_week || 1, estimated));
+}
+
+const WEEKDAY_TOKENS: Record<number, string[]> = {
+  0: ['周日', '周天', '星期日', '星期天', '周末', 'Sun'],
+  1: ['周一', '星期一', 'Mon'],
+  2: ['周二', '星期二', 'Tue'],
+  3: ['周三', '星期三', 'Wed'],
+  4: ['周四', '星期四', 'Thu'],
+  5: ['周五', '星期五', 'Fri'],
+  6: ['周六', '星期六', '周末', 'Sat'],
+};
 
 export function OverviewPage() {
   const { activeCourseId, setActiveCourseId, setActiveView, jumpToPlan, showToast } = useAppStore();
   const [showDueDrawer, setShowDueDrawer] = useState(false);
+  const [showCourseInfo, setShowCourseInfo] = useState(false);
   const [scheduleWeek, setScheduleWeek] = useState<number | null>(null);
 
   const courses = useLiveQuery(() => db.courses.toArray(), [], []);
@@ -184,59 +219,88 @@ export function OverviewPage() {
   }
   const progressMap = new Map(allPlanProgress.map((pp) => [pp.plan_id, pp.status]));
 
-  const currentScheduleWeek = scheduleWeek ?? scheduleProfile?.current_week ?? 11;
+  const calendarWeek = computeCalendarScheduleWeek(scheduleProfile);
+  const currentScheduleWeek = scheduleWeek ?? calendarWeek;
   const isOddWeek = currentScheduleWeek % 2 === 1;
   const activeScheduleDays = scheduleProfile
     ? isOddWeek || !scheduleProfile.even_days?.length
       ? scheduleProfile.odd_days
       : scheduleProfile.even_days
     : [];
+  const todayTokens = WEEKDAY_TOKENS[new Date().getDay()] ?? [];
 
   return (
     <div className="space-y-6">
-      {/* 顶部课程概览卡片 */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
-        <div>
-          <div className="flex items-center gap-2">
-            <span
-              className="inline-block h-3 w-3 rounded-full"
-              style={{ backgroundColor: activeCourse?.color || '#2563eb' }}
-            />
-            <h2 className="text-lg font-bold text-slate-900">{activeCourse?.name}</h2>
-            <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-600">
-              v{activeCourse?.version}
-            </span>
+      {/* 顶部课程概览卡片（瘦身信息 + 右侧平衡挂件 /mascot/overview.png） */}
+      <div className="relative flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
+        <div className="min-w-0 flex-1 space-y-3">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className="inline-block h-3 w-3 shrink-0 rounded-full"
+                style={{ backgroundColor: activeCourse?.color || '#2563eb' }}
+              />
+              <h2 className="text-lg font-bold text-slate-900">{activeCourse?.name}</h2>
+              <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-600">
+                v{activeCourse?.version}
+              </span>
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowCourseInfo((v) => !v)}
+                  title="查看课程排课与覆盖说明"
+                  className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-100 text-slate-500 transition hover:bg-blue-50 hover:text-blue-600"
+                >
+                  <Info className="h-3.5 w-3.5" />
+                </button>
+                {showCourseInfo && (
+                  <div className="absolute top-8 left-0 z-20 w-72 rounded-2xl bg-white p-3 text-xs leading-relaxed text-slate-600 shadow-lg ring-1 ring-slate-900/5">
+                    <div className="font-semibold text-slate-800">{activeCourse?.exam_window}</div>
+                    <div className="mt-0.5">
+                      期末真题覆盖 {finalDone}/{finalTotal} 题
+                    </div>
+                    <div className="mt-0.5 text-slate-500">
+                      {activeCourse?.schedule_note || '本地 IndexedDB 离线持久化'}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <p className="mt-2 inline-flex flex-wrap items-center gap-1.5 rounded-full bg-blue-50/80 px-3 py-1 text-xs font-medium text-blue-700">
+              <span>
+                距考试剩 <strong>{pressure.daysRemaining}</strong> 天 · 本科剩余未做{' '}
+                <strong>{pressure.unattemptedCount}</strong> 题（当前日均{' '}
+                <strong>{pressure.dailyAverage}</strong> 题
+                {pressure.deferredPendingCount > 0 ? ` · 含顺延待补 ${pressure.deferredPendingCount} 题` : ''}）
+              </span>
+            </p>
           </div>
-          <p className="mt-1 text-xs text-slate-500">
-            {activeCourse?.exam_window} · 期末真题覆盖 {finalDone}/{finalTotal} 题 ·{' '}
-            {activeCourse?.schedule_note || '本地 IndexedDB 离线持久化'}
-          </p>
-          <p className="mt-1.5 inline-flex flex-wrap items-center gap-1.5 rounded-full bg-blue-50/80 px-2.5 py-0.5 text-xs font-medium text-blue-700">
-            <span>
-              距考试剩 {pressure.daysRemaining} 天 · 本科剩余未做 {pressure.unattemptedCount} 题（当前日均{' '}
-              {pressure.dailyAverage} 题
-              {pressure.deferredPendingCount > 0 ? ` · 含顺延待补 ${pressure.deferredPendingCount} 题` : ''}）
-            </span>
-          </p>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveView('daily')}
+              className="inline-flex items-center gap-1.5 rounded-2xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-blue-600/20 transition hover:bg-blue-700"
+            >
+              开始今日练习
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveView('mistakes')}
+              className="inline-flex items-center gap-1.5 rounded-2xl bg-[#F4F6F8] px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-200/70"
+            >
+              复盘错题 ({mistakeCount})
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setActiveView('daily')}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-blue-700"
-          >
-            开始今日练习
-            <ArrowRight className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveView('mistakes')}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
-          >
-            复盘错题 ({mistakeCount})
-          </button>
-        </div>
+        <MascotSticker
+          src="/mascot/overview.png"
+          alt="总览挂件"
+          className="hidden shrink-0 self-end object-contain sm:block sm:w-28 md:w-32"
+        />
       </div>
 
       {/* 4 宫格关键指标 */}
@@ -363,17 +427,32 @@ export function OverviewPage() {
           </div>
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-            {activeScheduleDays.map((dayItem) => (
-              <div
-                key={dayItem.day}
-                className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-bold text-slate-900">{dayItem.day}</span>
-                  <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-slate-500 border border-slate-200">
-                    约 {dayItem.total_minutes} 分钟
-                  </span>
-                </div>
+            {activeScheduleDays.map((dayItem) => {
+              const isToday =
+                currentScheduleWeek === calendarWeek &&
+                todayTokens.some((token) => dayItem.day.includes(token));
+              return (
+                <div
+                  key={dayItem.day}
+                  className={`rounded-2xl p-3.5 transition ${
+                    isToday
+                      ? 'bg-blue-50/30 ring-2 ring-blue-500/40'
+                      : 'border border-slate-200/80 bg-slate-50/70'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-sm font-bold text-slate-900">{dayItem.day}</span>
+                      {isToday && (
+                        <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                          今日
+                        </span>
+                      )}
+                    </div>
+                    <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-500">
+                      约 {dayItem.total_minutes} 分钟
+                    </span>
+                  </div>
                 {dayItem.course_summary && (
                   <div className="mt-1 text-[11px] text-slate-500">{dayItem.course_summary}</div>
                 )}
@@ -430,7 +509,8 @@ export function OverviewPage() {
                   })}
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}

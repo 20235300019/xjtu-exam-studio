@@ -1,44 +1,87 @@
-import { useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   CheckCircle2,
+  ChevronDown,
+  ClipboardCheck,
+  ClipboardCopy,
+  ExternalLink,
   Eye,
   FileUp,
   Loader2,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
+import type { EnergyTier } from '@/core/study-scheduler';
 import { detectPlanFromFilename } from '@/core/plan-detector';
+import { MascotSticker } from '@/components/mascot/MascotSticker';
 import {
-  gradeHandwrittenPdfWithGemini,
-  type PdfGradingRecord,
-  type PdfGradingResponse,
-} from '@/services/ai-client';
+  buildGeminiCollabGradingPrompt,
+  copyTextPreservingGesture,
+  importGeminiGradingJson,
+  openExternalGeminiUrl,
+} from '@/services/gemini-collab';
 import {
   createUuid,
   db,
   loadAppSettings,
   nowIso,
-  recordAttemptBatch,
   updatePlanStatus,
 } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
-import type { AttemptResult, InstalledCourseRecord, QuestionRecord, StudyPlanRecord, SubmissionRecord } from '@/types';
+import {
+  DEFAULT_APP_SETTINGS,
+  type InstalledCourseRecord,
+  type PlanStatus,
+  type QuestionRecord,
+  type StudyPlanRecord,
+  type SubmissionRecord,
+} from '@/types';
 
 interface SubmissionGraderPanelProps {
   course: InstalledCourseRecord;
   plan: StudyPlanRecord;
   questions: QuestionRecord[];
+  energyTier?: EnergyTier;
+  planStatus?: PlanStatus;
 }
 
-export function SubmissionGraderPanel({ course, plan, questions }: SubmissionGraderPanelProps) {
+export function SubmissionGraderPanel({
+  course,
+  plan,
+  questions,
+  energyTier = 'standard',
+  planStatus = 'todo',
+}: SubmissionGraderPanelProps) {
   const { showToast, jumpToPlan } = useAppStore();
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const pasteTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const fallbackTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
   const [uploading, setUploading] = useState(false);
-  const [gradingId, setGradingId] = useState<string | null>(null);
-  const [reviewingSub, setReviewingSub] = useState<SubmissionRecord | null>(null);
-  const [draftRecords, setDraftRecords] = useState<PdfGradingRecord[]>([]);
-  const [draftSummary, setDraftSummary] = useState('');
+  const [expanded, setExpanded] = useState(false);
+  const [pastePanelOpen, setPastePanelOpen] = useState(false);
+  const [pasteText, setPasteText] = useState('');
+  const [autoRefreshWeekend, setAutoRefreshWeekend] = useState(true);
+  const [importingPaste, setImportingPaste] = useState(false);
+  const [pasteError, setPasteError] = useState('');
+  const [lastImportSummary, setLastImportSummary] = useState('');
+  const [copyFallbackOpen, setCopyFallbackOpen] = useState(false);
+  const [showAllCorrectCheer, setShowAllCorrectCheer] = useState(false);
+
+  useEffect(() => {
+    setPastePanelOpen(false);
+    setPasteText('');
+    setPasteError('');
+    setLastImportSummary('');
+  }, [plan.id]);
+
+  const appSettings = useLiveQuery(
+    () => loadAppSettings(),
+    [],
+    DEFAULT_APP_SETTINGS,
+  );
 
   const submissions = useLiveQuery(
     async () => {
@@ -48,6 +91,159 @@ export function SubmissionGraderPanel({ course, plan, questions }: SubmissionGra
     [plan.id],
     [],
   );
+
+  // 切换卷子或「标准档/保底档」时，提前在内存中同步拼好当前试卷完整批改指令
+  const prebuiltPrompt = useMemo(
+    () =>
+      buildGeminiCollabGradingPrompt({
+        courseId: course.id,
+        courseName: course.name,
+        plan,
+        questions,
+        energyTier,
+      }),
+    [course.id, course.name, plan, questions, energyTier],
+  );
+
+  const triggerSyncCopyFeedback = (
+    result: { syncCopied: boolean; asyncCopyPromise: Promise<boolean> | null },
+    successMessage: string,
+  ) => {
+    if (result.syncCopied) {
+      showToast(successMessage, 'success');
+      return;
+    }
+    if (result.asyncCopyPromise) {
+      result.asyncCopyPromise.then((asyncOk) => {
+        if (asyncOk) {
+          showToast(successMessage, 'success');
+        } else {
+          setCopyFallbackOpen(true);
+        }
+      });
+      return;
+    }
+    setCopyFallbackOpen(true);
+  };
+
+  /** 主按钮：同步复制预生成指令 + 自动展开粘贴入库面板 + 同步跳转 Gemini（全程无 await 防 Safari 拦截） */
+  const handleCopyAndJumpGemini = () => {
+    if (questions.length === 0) {
+      showToast('当前筛选下暂无题目，请先切回「标准档」再批改', 'error');
+      return;
+    }
+    const copyRes = copyTextPreservingGesture(prebuiltPrompt);
+    setPastePanelOpen(true);
+    setPasteError('');
+    openExternalGeminiUrl(appSettings.gemini_app_url);
+    triggerSyncCopyFeedback(
+      copyRes,
+      `已复制 ${questions.length} 题批改指令并打开 Gemini，切回后直接粘贴即可入库！`,
+    );
+  };
+
+  /** 次级小图标按钮：仅复制当前试卷批改指令 */
+  const handleCopyPromptOnly = () => {
+    if (questions.length === 0) {
+      showToast('当前筛选下暂无题目，请先切回「标准档」', 'error');
+      return;
+    }
+    const copyRes = copyTextPreservingGesture(prebuiltPrompt);
+    triggerSyncCopyFeedback(
+      copyRes,
+      `已复制当前试卷完整批改指令（${questions.length} 题）`,
+    );
+  };
+
+  /** 极端剪贴板权限受限时的「点我立即复制全部」弹窗兜底 */
+  const handleFallbackCopyNow = async () => {
+    if (fallbackTextareaRef.current) {
+      fallbackTextareaRef.current.focus();
+      fallbackTextareaRef.current.select();
+      fallbackTextareaRef.current.setSelectionRange(0, prebuiltPrompt.length);
+    }
+    const copyRes = copyTextPreservingGesture(prebuiltPrompt);
+    const asyncOk = copyRes.asyncCopyPromise ? await copyRes.asyncCopyPromise : false;
+    if (copyRes.syncCopied || asyncOk) {
+      setCopyFallbackOpen(false);
+      showToast('已成功复制全部批改指令！', 'success');
+    } else {
+      showToast('请长按上方文本框全选并手动复制', 'info');
+    }
+  };
+
+  /** 执行粘贴文本解析与 Dexie 批量入库 */
+  const runImportGrading = async (rawText: string) => {
+    if (!rawText.trim()) {
+      setPasteError('请先粘贴 Gemini 的批改回复内容');
+      return;
+    }
+    setImportingPaste(true);
+    setPasteError('');
+    try {
+      const res = await importGeminiGradingJson(rawText, {
+        defaultCourseId: course.id,
+        defaultPlanId: plan.id,
+        refreshWeekend: autoRefreshWeekend,
+        markPlanGraded: true,
+      });
+
+      const refreshSuffix =
+        res.refreshedWeeks.length > 0
+          ? `（已同步刷新第 ${res.refreshedWeeks.join('、')} 周周末卷）`
+          : '';
+      const fullSummary = `${res.message}${refreshSuffix}`;
+      setLastImportSummary(fullSummary);
+      setPasteText('');
+
+      if (
+        res.totalImported > 0 &&
+        res.counts.careless === 0 &&
+        res.counts.partial === 0 &&
+        res.counts.wrong === 0
+      ) {
+        setShowAllCorrectCheer(true);
+      }
+      showToast(fullSummary, 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '解析批改回复失败';
+      setPasteError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setImportingPaste(false);
+    }
+  };
+
+  /** 一键读取剪贴板并自动解析入库 */
+  const handleReadClipboardAndImport = async () => {
+    if (!navigator.clipboard?.readText) {
+      const msg = '当前浏览器不支持直接读取剪贴板，请长按下方文本框「粘贴」后点击写入';
+      setPasteError(msg);
+      showToast(msg, 'info');
+      pasteTextareaRef.current?.focus();
+      return;
+    }
+
+    setImportingPaste(true);
+    setPasteError('');
+    try {
+      const clipText = await navigator.clipboard.readText();
+      if (!clipText.trim()) {
+        setPasteError('剪贴板内容为空，请先在 Gemini 中复制完整批改回复');
+        showToast('剪贴板为空，请先复制 Gemini 的回复', 'error');
+        return;
+      }
+      setPasteText(clipText);
+      await runImportGrading(clipText);
+    } catch {
+      const msg = '剪贴板读取权限被浏览器拦截，请直接长按下方文本框「粘贴」后点击写入';
+      setPasteError(msg);
+      showToast(msg, 'info');
+      pasteTextareaRef.current?.focus();
+    } finally {
+      setImportingPaste(false);
+    }
+  };
 
   const handleUploadPdf = async (file: File | undefined) => {
     if (!file) return;
@@ -104,6 +300,7 @@ export function SubmissionGraderPanel({ course, plan, questions }: SubmissionGra
         await updatePlanStatus(targetPlan.id, targetPlan.course_id, 'submitted');
       }
 
+      setExpanded(true);
       showToast(`已将手写 PDF 离线保存至本机：${file.name}`, 'success');
       if (targetPlan.id !== plan.id) {
         jumpToPlan(targetPlan.course_id, targetPlan.id);
@@ -125,95 +322,50 @@ export function SubmissionGraderPanel({ course, plan, questions }: SubmissionGra
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   };
 
-  const handleRunAiGrading = async (sub: SubmissionRecord) => {
-    setGradingId(sub.id);
-    try {
-      const [settings, asset] = await Promise.all([loadAppSettings(), db.blobs.get(sub.blob_key)]);
-      if (!asset) throw new Error('本地 PDF 文件不存在');
-      const grading = await gradeHandwrittenPdfWithGemini({
-        settings,
-        courseName: course.name,
-        plan,
-        questions,
-        pdfBlob: asset.blob,
-      });
-
-      await db.submissions.update(sub.id, {
-        status: 'ai_graded',
-        ai_grading: grading,
-        updated_at: nowIso(),
-      });
-      setReviewingSub({ ...sub, status: 'ai_graded', ai_grading: grading });
-      setDraftSummary(grading.summary);
-      setDraftRecords(grading.records);
-      showToast(`Gemini (${grading.model}) 逐题批改完成，请核对后一键入库！`, 'success');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'AI 批改失败', 'error');
-    } finally {
-      setGradingId(null);
-    }
-  };
-
-  const handleOpenSavedReview = (sub: SubmissionRecord) => {
-    const grading = sub.ai_grading as PdfGradingResponse | null;
-    if (!grading) return;
-    setReviewingSub(sub);
-    setDraftSummary(grading.summary || '');
-    setDraftRecords(Array.isArray(grading.records) ? grading.records : []);
-  };
-
-  const handleConfirmImport = async () => {
-    if (!reviewingSub) return;
-    const validRecords = draftRecords.filter((r) => r.result !== 'unanswered');
-    if (validRecords.length === 0) {
-      showToast('没有可写入的有效批改题目', 'error');
-      return;
-    }
-    await recordAttemptBatch(
-      validRecords.map((r) => ({
-        question_id: r.question_id,
-        course_id: course.id,
-        plan_id: plan.id,
-        result: r.result as AttemptResult,
-        score_ratio: r.score_ratio,
-        error_tags: r.error_tags || [],
-        feedback: r.feedback || '',
-        user_answer_summary: r.user_answer_summary || '',
-        pdf_ref: reviewingSub.filename,
-      })),
-      { planId: plan.id, courseId: course.id, markPlanGraded: true },
-    );
-    await db.submissions.update(reviewingSub.id, {
-      status: 'confirmed',
-      updated_at: nowIso(),
-    });
-    setReviewingSub(null);
-    showToast(`✅ 已将 ${validRecords.length} 道题的 AI 批改结果写入错题库！`, 'success');
-  };
-
   const handleDeleteSub = async (sub: SubmissionRecord) => {
     await db.transaction('rw', [db.submissions, db.blobs], async () => {
       await db.submissions.delete(sub.id);
       await db.blobs.delete(sub.blob_key);
     });
-    if (reviewingSub?.id === sub.id) setReviewingSub(null);
     showToast('已删除该份本地手写答卷');
   };
 
-  return (
-    <section className="no-print rounded-3xl bg-gradient-to-br from-blue-50/85 via-indigo-50/55 to-violet-50/50 p-5 shadow-[0_2px_16px_rgba(37,99,235,0.06)] sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
-            <FileUp className="h-4 w-4 text-blue-600" />
-            GoodNotes 手写 PDF 交卷 &amp; Gemini 逐题批改
-          </h3>
-          <p className="mt-0.5 text-xs text-slate-600">
-            上传后离线存进本机 IndexedDB，联网点击「AI 一键批改」即可逐题核对写入错题本。
-          </p>
-        </div>
+  const latestSub = submissions[0];
+  const statusBadge =
+    planStatus === 'graded' || latestSub?.status === 'confirmed'
+      ? submissions.length > 0
+        ? `✓ 已批改入库 (${submissions.length})`
+        : '✓ 已批改入库'
+      : submissions.length === 0
+        ? 'Gemini 协同 / PDF 存档'
+        : `📄 已存 ${submissions.length} 份`;
 
-        <div>
+  return (
+    <section className="no-print rounded-3xl bg-gradient-to-br from-blue-50/85 to-indigo-50/55 px-5 py-4 shadow-[0_2px_14px_rgba(37,99,235,0.06)]">
+      {/* 卡片顶部：标题与主/次级按钮 */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+        >
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-2xl bg-blue-600/10 text-blue-600">
+            <Sparkles className="h-4 w-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-slate-900 sm:text-sm">
+              <span className="truncate">GoodNotes 手写 PDF 交卷 &amp; AI 批改</span>
+              <span className="shrink-0 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
+                {statusBadge}
+              </span>
+            </div>
+            <p className="truncate text-[11px] text-slate-500">
+              上传 PDF 离线存档，一键复制指令跳转本机 Gemini 批改后回填入库
+            </p>
+          </div>
+        </button>
+
+        <div className="flex flex-wrap shrink-0 items-center gap-1.5">
           <input
             ref={fileRef}
             type="file"
@@ -221,151 +373,260 @@ export function SubmissionGraderPanel({ course, plan, questions }: SubmissionGra
             className="hidden"
             onChange={(e) => handleUploadPdf(e.target.files?.[0])}
           />
+
+          {/* 主按钮：同步复制并跳转 Gemini */}
+          <button
+            type="button"
+            onClick={handleCopyAndJumpGemini}
+            className="inline-flex items-center gap-1.5 rounded-2xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm shadow-blue-600/20 transition hover:bg-blue-700 active:scale-[0.98]"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+            📋 复制指令并跳转 Gemini
+          </button>
+
+          {/* 次级轻量图标按钮：仅复制指令 */}
+          <button
+            type="button"
+            onClick={handleCopyPromptOnly}
+            title="仅复制指令"
+            aria-label="仅复制指令"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200/90 bg-white/90 text-slate-700 shadow-2xs transition hover:bg-white hover:text-blue-700"
+          >
+            <ClipboardCopy className="h-3.5 w-3.5" />
+          </button>
+
+          {/* 次级按钮：上传手写 PDF 本地存档 */}
           <button
             type="button"
             disabled={uploading}
             onClick={() => fileRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-2xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-blue-600/20 transition hover:bg-blue-700 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-2xl border border-blue-200 bg-white/90 px-3 py-2 text-xs font-semibold text-blue-700 transition hover:bg-blue-50 disabled:opacity-50"
           >
             <FileUp className="h-3.5 w-3.5" />
-            {uploading ? '保存中...' : '上传手写 PDF 交卷'}
+            {uploading ? '保存中...' : '上传交卷'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            aria-label="展开或收起本地 PDF 列表"
+            title="展开/收起本地 PDF 存档"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-white/80 text-slate-600 transition hover:bg-white"
+          >
+            <ChevronDown
+              className={`h-4 w-4 transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}
+            />
           </button>
         </div>
       </div>
 
-      {submissions.length > 0 && (
-        <div className="mt-3.5 space-y-2">
-          {submissions.map((sub) => (
-            <div
-              key={sub.id}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/85 px-4 py-3 text-xs shadow-[0_1px_6px_rgba(15,23,42,0.03)]"
-            >
-              <div>
-                <div className="font-semibold text-slate-800">{sub.filename}</div>
-                <div className="text-[11px] text-slate-500">
-                  {(sub.file_size / 1024).toFixed(1)} KB · {sub.created_at.slice(0, 16).replace('T', ' ')} ·{' '}
-                  {sub.status === 'confirmed'
-                    ? '✓ 已入库'
-                    : sub.status === 'ai_graded'
-                      ? '🤖 待核对入库'
-                      : '📄 已离线保存'}
-                </div>
+      {/* 卡片内联可折叠：「📥 粘贴 Gemini 回复并入库」面板 */}
+      <div className="mt-3 rounded-2xl border border-indigo-100/90 bg-white/85 px-3.5 py-2.5 shadow-[0_1px_6px_rgba(15,23,42,0.03)]">
+        <button
+          type="button"
+          onClick={() => setPastePanelOpen((v) => !v)}
+          className="flex w-full items-center justify-between gap-2 text-left text-xs"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="font-bold text-slate-800">📥 粘贴 Gemini 回复并入库</span>
+            {lastImportSummary && (
+              <span className="truncate rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                ✓ {lastImportSummary}
+              </span>
+            )}
+          </div>
+          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-indigo-600">
+            {pastePanelOpen ? '收起' : '展开录入'}
+            <ChevronDown
+              className={`h-3.5 w-3.5 transition-transform duration-200 ${pastePanelOpen ? 'rotate-180' : ''}`}
+            />
+          </span>
+        </button>
+
+        {pastePanelOpen && (
+          <div className="mt-3 space-y-2.5 border-t border-slate-100 pt-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                disabled={importingPaste}
+                onClick={handleReadClipboardAndImport}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:opacity-60"
+              >
+                {importingPaste ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <ClipboardCheck className="h-3.5 w-3.5" />
+                )}
+                📋 从剪贴板一键读取并入库
+              </button>
+
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-slate-600">
+                <input
+                  type="checkbox"
+                  checked={autoRefreshWeekend}
+                  onChange={(e) => setAutoRefreshWeekend(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                />
+                <span>入库后同步智能刷新对应周次的周末查漏补缺卷</span>
+              </label>
+            </div>
+
+            <textarea
+              ref={pasteTextareaRef}
+              rows={4}
+              value={pasteText}
+              onChange={(e) => {
+                setPasteText(e.target.value);
+                if (pasteError) setPasteError('');
+              }}
+              placeholder='整段粘贴 Gemini 的回复即可（自动容错提取 ```json ... ``` 代码块或最外层 JSON 对象/数组，无需手动删减前后讲评文字）...'
+              className="w-full rounded-xl border border-slate-200 bg-slate-50/80 p-3 font-mono text-[11px] leading-relaxed text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none"
+            />
+
+            {pasteError && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-700">
+                {pasteError}
               </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => handlePreviewPdf(sub)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100"
-                >
-                  <Eye className="h-3.5 w-3.5" />
-                  预览
-                </button>
-                {sub.ai_grading ? (
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] text-slate-500">
+                自动写入作答状态、错因标签与 AI 讲评，并将「{plan.id}」标记为已批改
+              </span>
+              <button
+                type="button"
+                disabled={importingPaste || !pasteText.trim()}
+                onClick={() => runImportGrading(pasteText)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 font-semibold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50"
+              >
+                {importingPaste ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                )}
+                ✅ 写入本地数据库
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 已上传本地 PDF 列表（纯本地离线存档、预览与删除） */}
+      {expanded && (
+        <div className="mt-3 space-y-2 border-t border-indigo-100/70 pt-3">
+          {submissions.length === 0 ? (
+            <div className="rounded-2xl bg-white/75 px-4 py-3 text-[11px] text-slate-500">
+              暂无本地 PDF 存档。你可直接点「📋 复制指令并跳转 Gemini」并在 Gemini 中发送 GoodNotes 导出的 PDF/截图；如需将手写 PDF 离线归档到本机，点击上方「上传交卷」即可。
+            </div>
+          ) : (
+            submissions.map((sub) => (
+              <div
+                key={sub.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/85 px-4 py-3 text-xs shadow-[0_1px_6px_rgba(15,23,42,0.03)]"
+              >
+                <div>
+                  <div className="font-semibold text-slate-800">{sub.filename}</div>
+                  <div className="text-[11px] text-slate-500">
+                    {(sub.file_size / 1024).toFixed(1)} KB · {sub.created_at.slice(0, 16).replace('T', ' ')} ·{' '}
+                    {sub.status === 'confirmed' ? '✓ 已批改入库' : '📄 已离线保存'}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => handleOpenSavedReview(sub)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-700 hover:bg-emerald-100"
+                    onClick={() => handlePreviewPdf(sub)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100"
                   >
-                    查看批改结果
+                    <Eye className="h-3.5 w-3.5" />
+                    预览
                   </button>
-                ) : null}
-                <button
-                  type="button"
-                  disabled={gradingId === sub.id}
-                  onClick={() => handleRunAiGrading(sub)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
-                >
-                  {gradingId === sub.id ? (
-                    <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      批改中...
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="h-3.5 w-3.5" />
-                      AI 一键批改
-                    </>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDeleteSub(sub)}
-                  className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteSub(sub)}
+                    className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
+            ))
+          )}
         </div>
       )}
 
-      {/* AI 批改结果逐题人工核对面板 */}
-      {reviewingSub && (
-        <div className="mt-4 space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="font-bold text-indigo-950">
-                🤖 批改审核：{reviewingSub.filename}
-              </div>
-              {draftSummary && <p className="mt-0.5 text-slate-700">{draftSummary}</p>}
+      {/* 极端剪贴板权限受限时的「点我立即复制全部」快捷弹窗兜底 */}
+      {copyFallbackOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setCopyFallbackOpen(false);
+          }}
+        >
+          <div className="w-full max-w-lg rounded-3xl bg-white p-5 shadow-2xl">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-sm font-bold text-slate-900">
+                📋 剪贴板权限受限，请一键复制完整批改指令
+              </h4>
+              <button
+                type="button"
+                onClick={() => setCopyFallbackOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
+            <p className="mt-1 text-xs text-slate-500">
+              当前环境限制了自动写入剪贴板，点击下方按钮即可手动触发复制（或长按文本框全选复制）：
+            </p>
+            <textarea
+              ref={fallbackTextareaRef}
+              readOnly
+              rows={8}
+              value={prebuiltPrompt}
+              onFocus={(e) => e.currentTarget.select()}
+              className="mt-3 w-full rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-[11px] text-slate-700 focus:border-blue-500 focus:outline-none"
+            />
+            <div className="mt-3 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setCopyFallbackOpen(false)}
+                className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                关闭
+              </button>
+              <button
+                type="button"
+                onClick={handleFallbackCopyNow}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-blue-700"
+              >
+                <ClipboardCopy className="h-3.5 w-3.5" />
+                点我立即复制全部
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* AI 批改全对鼓励弹窗 */}
+      {showAllCorrectCheer && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-sm rounded-3xl bg-white p-6 text-center shadow-2xl">
+            <MascotSticker
+              src="/mascot/cheer.png"
+              alt="AI 批改全对鼓励"
+              className="mx-auto mb-3 h-28 w-auto object-contain"
+            />
+            <h4 className="text-base font-bold text-slate-900">太棒了！AI 批改全部正确 🎉</h4>
+            <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+              这份手写答卷已逐题核验并完成批改，所有掌握状态与记录均已就绪！
+            </p>
             <button
               type="button"
-              onClick={handleConfirmImport}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 font-semibold text-white hover:bg-emerald-700"
+              onClick={() => setShowAllCorrectCheer(false)}
+              className="mt-4 w-full rounded-2xl bg-blue-600 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-blue-700"
             >
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              确认写入本地错题库
+              继续查看题目
             </button>
-          </div>
-
-          <div className="space-y-2">
-            {draftRecords.map((rec, idx) => (
-              <div
-                key={`${rec.question_id}-${idx}`}
-                className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-slate-200 bg-white p-3"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono font-bold text-blue-700">{rec.question_id}</span>
-                    {rec.user_answer_summary && (
-                      <span className="text-slate-500">作答：{rec.user_answer_summary}</span>
-                    )}
-                  </div>
-                  {rec.feedback && <p className="mt-1 text-slate-700">{rec.feedback}</p>}
-                  {rec.error_tags?.length > 0 && (
-                    <div className="mt-1 flex flex-wrap gap-1">
-                      {rec.error_tags.map((t) => (
-                        <span
-                          key={t}
-                          className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800"
-                        >
-                          #{t}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <select
-                  value={rec.result}
-                  onChange={(e) => {
-                    const nextVal = e.target.value as PdfGradingRecord['result'];
-                    setDraftRecords((prev) =>
-                      prev.map((item, i) => (i === idx ? { ...item, result: nextVal } : item)),
-                    );
-                  }}
-                  className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 font-semibold"
-                >
-                  <option value="correct">✓ 已掌握</option>
-                  <option value="careless">! 粗心</option>
-                  <option value="partial">△ 卡顿</option>
-                  <option value="wrong">✕ 不会</option>
-                  <option value="unanswered">跳过(空白)</option>
-                </select>
-              </div>
-            ))}
           </div>
         </div>
       )}

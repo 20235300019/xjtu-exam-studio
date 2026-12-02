@@ -26,10 +26,17 @@ import {
   type EnergyTier,
   type ScheduledQuestionEntry,
 } from '@/core';
+import { MascotSticker } from '@/components/mascot/MascotSticker';
 import { QuestionCard } from '@/components/question/QuestionCard';
 import { RichText } from '@/components/math/RichText';
 import { SubmissionGraderPanel } from '@/components/submissions/SubmissionGraderPanel';
 import { useQuestionActions } from '@/hooks/useQuestionActions';
+import {
+  clearPendingAiAskDraft,
+  loadPendingAiAskDraft,
+  PENDING_AI_ASK_EVENT,
+  type PendingAiAskDraft,
+} from '@/services/gemini-collab';
 import { downloadStandaloneHtmlPaper, openOfflinePrintPaper } from '@/services/pdf-exporter';
 import {
   db,
@@ -74,7 +81,20 @@ const SECTION_BANNER: Record<SectionTag, string> = {
 };
 
 export function DailyPracticePage() {
-  const { activeCourseId, selectedPlanId, setSelectedPlanId, showToast } = useAppStore();
+  const { activeCourseId, selectedPlanId, setSelectedPlanId, openAskAi, showToast } = useAppStore();
+  const [pendingAiDraft, setPendingAiDraft] = useState<PendingAiAskDraft | null>(() =>
+    loadPendingAiAskDraft(),
+  );
+
+  useEffect(() => {
+    const syncDraft = () => setPendingAiDraft(loadPendingAiAskDraft());
+    window.addEventListener(PENDING_AI_ASK_EVENT, syncDraft);
+    window.addEventListener('storage', syncDraft);
+    return () => {
+      window.removeEventListener(PENDING_AI_ASK_EVENT, syncDraft);
+      window.removeEventListener('storage', syncDraft);
+    };
+  }, []);
 
   const course = useLiveQuery(
     () => (activeCourseId ? db.courses.get(activeCourseId) : undefined),
@@ -101,9 +121,12 @@ export function DailyPracticePage() {
   );
 
   const [selectedWeek, setSelectedWeek] = useState<number | null>(null);
-  const [blindHideMeta, setBlindHideMeta] = useState(true);
+  const [blindHideMeta, setBlindHideMeta] = useState(false);
   const [guideExpanded, setGuideExpanded] = useState(true);
   const [energyTier, setEnergyTier] = useState<EnergyTier>('standard');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'review' | 'unattempted'>('all');
+  const [weekDrawerOpen, setWeekDrawerOpen] = useState(false);
+  const [dismissedCheerPlanId, setDismissedCheerPlanId] = useState<string | null>(null);
   const [showExamPoolDrawer, setShowExamPoolDrawer] = useState(false);
 
   const courseDeferredTasks = useLiveQuery(
@@ -147,6 +170,12 @@ export function DailyPracticePage() {
     [allProgress],
   );
   const progress = activePlan ? progressMap.get(activePlan.id) : undefined;
+
+  // 切换任务时：周末查漏补缺默认开启盲测隐藏考点，周中练习默认展示考点与来源；同时重置快筛
+  useEffect(() => {
+    setBlindHideMeta(activePlan?.plan_type === 'weekend_review');
+    setStatusFilter('all');
+  }, [activePlan?.id, activePlan?.plan_type]);
 
   const dailyGuide = useLiveQuery(
     () => (activePlan ? db.daily_guides.get(activePlan.id) : undefined),
@@ -422,84 +451,157 @@ export function DailyPracticePage() {
   let lastRenderedBannerKey: string | null = null;
   const heroGradient = getHeroGradientByCourse(activeCourseId, course?.short_name);
 
+  const handleContinuePendingAiDraft = async () => {
+    if (!pendingAiDraft) return;
+    const matchedQ = pendingAiDraft.questionId
+      ? (qMap.get(pendingAiDraft.questionId) ?? (await db.questions.get(pendingAiDraft.questionId)))
+      : null;
+    openAskAi({
+      question: matchedQ ?? null,
+      selectedText: pendingAiDraft.selectedText,
+      initialPrompt: pendingAiDraft.promptText,
+      autoOpenPaste: true,
+    });
+  };
+
   return (
     <div className="space-y-5">
-      {/* 按周分组切换 + 动态剩余压力提示 + 当周任务列表 */}
-      <div className="no-print space-y-3 rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-1 text-xs">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50/80 px-3 py-1 font-medium text-blue-700">
-            距考试剩 <strong>{pressure.daysRemaining}</strong> 天 · 本科剩余未做{' '}
-            <strong>{pressure.unattemptedCount}</strong> 题（当前日均{' '}
-            <strong>{pressure.dailyAverage}</strong> 题
-            {pressure.deferredPendingCount > 0 ? ` · 含顺延待补 ${pressure.deferredPendingCount} 题` : ''}）
+      {/* iPad 内存回收重载后的「待归档 Gemini 追问」轻量恢复条 */}
+      {pendingAiDraft && (
+        <div className="no-print flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-indigo-200 bg-indigo-50/90 px-4 py-2.5 text-xs text-indigo-950 shadow-[0_2px_10px_rgba(79,70,229,0.08)]">
+          <span className="font-medium">
+            有 1 条来自{' '}
+            <strong className="font-mono text-indigo-800">
+              [{pendingAiDraft.questionId || pendingAiDraft.questionTitle}]
+            </strong>{' '}
+            的 Gemini 追问待归档
           </span>
-          {examPoolEntries.length > 0 && (
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
-              onClick={() => setShowExamPoolDrawer((v) => !v)}
-              className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-3 py-1 text-[11px] font-semibold text-indigo-700 transition hover:bg-indigo-100"
+              onClick={handleContinuePendingAiDraft}
+              className="rounded-xl bg-indigo-600 px-3 py-1.5 font-semibold text-white shadow-2xs transition hover:bg-indigo-700"
             >
-              <Layers className="h-3 w-3" />
-              考前总复习池 ({examPoolEntries.length} 题)
+              继续粘贴归档
             </button>
-          )}
+            <button
+              type="button"
+              onClick={() => clearPendingAiAskDraft()}
+              className="rounded-xl border border-indigo-200 bg-white px-3 py-1.5 font-medium text-slate-600 transition hover:bg-slate-50"
+            >
+              忽略
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 压缩上半屏：周次与 Day 收进单行可折叠条（默认仅显示当前周/Day 与剩余压力，点击展开切换） */}
+      <div className="no-print rounded-3xl bg-white px-4 py-3 shadow-[0_2px_14px_rgba(15,23,42,0.04)] sm:px-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setWeekDrawerOpen((v) => !v)}
+            className="flex min-w-0 flex-1 items-center gap-2 text-left text-xs"
+          >
+            <span className="shrink-0 rounded-full bg-blue-600 px-3 py-1 font-semibold text-white">
+              {activePlan.day_label}
+            </span>
+            <span className="truncate text-slate-500">
+              距考试剩 <strong className="text-slate-700">{pressure.daysRemaining}</strong> 天 · 本科剩余未做{' '}
+              <strong className="text-slate-700">{pressure.unattemptedCount}</strong> 题（日均{' '}
+              <strong className="text-slate-700">{pressure.dailyAverage}</strong> 题
+              {pressure.deferredPendingCount > 0 ? ` · 含顺延 ${pressure.deferredPendingCount} 题` : ''}）
+            </span>
+          </button>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            {examPoolEntries.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowExamPoolDrawer((v) => !v)}
+                className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-3 py-1 text-[11px] font-semibold text-indigo-700 transition hover:bg-indigo-100"
+              >
+                <Layers className="h-3 w-3" />
+                总复习池 ({examPoolEntries.length})
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setWeekDrawerOpen((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-full bg-[#F4F6F8] px-3 py-1 text-xs font-semibold text-slate-600 transition hover:bg-slate-200/70"
+            >
+              <span>{weekDrawerOpen ? '收起' : '切换任务'}</span>
+              {weekDrawerOpen ? (
+                <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
+              )}
+            </button>
+          </div>
         </div>
 
-        {weekNumbers.length > 1 && (
-          <div className="flex flex-wrap items-center gap-1.5 pb-1">
-            <span className="mr-1 text-xs font-semibold text-slate-500">选择周次：</span>
-            {weekNumbers.map((w) => (
-              <button
-                key={w}
-                type="button"
-                onClick={() => {
-                  setSelectedWeek(w);
-                  const firstOfWeek = plans.find((p) => p.week_no === w);
-                  if (firstOfWeek) setSelectedPlanId(firstOfWeek.id);
-                }}
-                className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
-                  currentWeek === w
-                    ? 'bg-slate-900 text-white shadow-xs'
-                    : 'bg-slate-100/90 text-slate-600 hover:bg-slate-200/80'
-                }`}
-              >
-                第 {w} 周
-              </button>
-            ))}
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center gap-2">
-          {weekPlans.map((p) => {
-            const active = p.id === activePlan.id;
-            const st = progressMap.get(p.id)?.status ?? 'todo';
-            const deferredCnt = courseDeferredTasks.filter((d) => d.from_day === p.id).length;
-            return (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => setSelectedPlanId(p.id)}
-                className={`inline-flex items-center gap-1.5 rounded-2xl px-3.5 py-2 text-xs font-semibold transition ${
-                  active
-                    ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/20'
-                    : 'bg-[#F4F6F8] text-slate-700 hover:bg-slate-200/70'
-                }`}
-              >
-                {st === 'graded' && <span>✓</span>}
-                <span>{p.day_label}</span>
-                {deferredCnt > 0 && st !== 'graded' && (
-                  <span
-                    className={`rounded-full px-1.5 py-0.2 text-[10px] ${
-                      active ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-800'
+        {weekDrawerOpen && (
+          <div className="mt-3 space-y-2.5 border-t border-slate-100 pt-3">
+            {weekNumbers.length > 1 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-xs font-semibold text-slate-500">选择周次：</span>
+                {weekNumbers.map((w) => (
+                  <button
+                    key={w}
+                    type="button"
+                    onClick={() => {
+                      setSelectedWeek(w);
+                      const firstOfWeek = plans.find((p) => p.week_no === w);
+                      if (firstOfWeek) setSelectedPlanId(firstOfWeek.id);
+                    }}
+                    className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                      currentWeek === w
+                        ? 'bg-slate-900 text-white shadow-xs'
+                        : 'bg-slate-100/90 text-slate-600 hover:bg-slate-200/80'
                     }`}
                   >
-                    顺延{deferredCnt}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
+                    第 {w} 周
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2">
+              {weekPlans.map((p) => {
+                const active = p.id === activePlan.id;
+                const st = progressMap.get(p.id)?.status ?? 'todo';
+                const deferredCnt = courseDeferredTasks.filter((d) => d.from_day === p.id).length;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedPlanId(p.id);
+                      setWeekDrawerOpen(false);
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-2xl px-3.5 py-2 text-xs font-semibold transition ${
+                      active
+                        ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/20'
+                        : 'bg-[#F4F6F8] text-slate-700 hover:bg-slate-200/70'
+                    }`}
+                  >
+                    {st === 'graded' && <span>✓</span>}
+                    <span>{p.day_label}</span>
+                    {deferredCnt > 0 && st !== 'graded' && (
+                      <span
+                        className={`rounded-full px-1.5 py-0.2 text-[10px] ${
+                          active ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        顺延{deferredCnt}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 可折叠的考前总复习池抽屉（收纳从周末移入的兜底题目） */}
@@ -560,12 +662,25 @@ export function DailyPracticePage() {
         </section>
       )}
 
-      {/* 每日章节头图化 Hero 卡片（学科低饱和深色微渐变 + 电量档位 + 一键顺延/导出） */}
-      <div
-        className={`rounded-3xl bg-gradient-to-br ${heroGradient} p-6 text-white shadow-[0_12px_32px_rgba(15,23,42,0.18)] sm:p-7`}
-      >
-        {/* 电量档位切换条 */}
-        <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-2.5 border-b border-white/10 pb-3.5">
+      {/* 每日章节头图化 Hero 卡片（学科低饱和深色微渐变 + 右上角 /mascot/peek.png 探头挂件） */}
+      <div className="pt-9 sm:pt-11">
+        <div
+          className={`relative rounded-3xl bg-gradient-to-br ${heroGradient} p-6 text-white shadow-[0_12px_32px_rgba(15,23,42,0.18)] sm:p-7`}
+        >
+          <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-3xl">
+            <div className="absolute -top-16 -right-12 h-56 w-56 rounded-full bg-white/5 blur-3xl" />
+          </div>
+
+          <div className="pointer-events-none absolute -top-[60px] right-5 z-20 sm:-top-[70px] sm:right-7">
+            <MascotSticker
+              src="/mascot/peek.png"
+              alt="探头挂件"
+              className="h-[72px] w-auto select-none object-contain drop-shadow-[0_6px_12px_rgba(15,23,42,0.24)] sm:h-[84px]"
+            />
+          </div>
+
+          {/* 电量档位切换条 */}
+          <div className="no-print relative z-10 mb-4 flex flex-wrap items-center justify-between gap-2.5 border-b border-white/10 pb-3.5 pr-20 sm:pr-28">
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white/85">
               <BatteryCharging className="h-4 w-4 text-emerald-300" />
@@ -706,7 +821,31 @@ export function DailyPracticePage() {
             </select>
           </div>
         </div>
+        </div>
       </div>
+
+      {/* 保底档或已顺延结单后的温和提示卡片（/mascot/tired.png） */}
+      {(energyTier === 'minimum' || isDeferredClosed) && (
+        <div className="no-print flex items-center gap-3.5 rounded-3xl bg-amber-50/75 px-5 py-3.5 shadow-[0_2px_12px_rgba(245,158,11,0.06)]">
+          <MascotSticker
+            src="/mascot/tired.png"
+            alt="温和休息提示"
+            className="h-14 w-auto shrink-0 object-contain"
+          />
+          <div className="min-w-0 flex-1 text-xs leading-relaxed text-amber-950">
+            <div className="font-bold">
+              {isDeferredClosed
+                ? `今日已结单，剩余 ${deferredFromHere.length} 题已温和顺延`
+                : '已切换至保底档，只保留核心高频拿分题'}
+            </div>
+            <p className="mt-0.5 text-amber-800/90">
+              {isDeferredClosed
+                ? '没关系，未做题目已自动流转到本周「周末查漏补缺」缓冲池，先好好休息一下吧。'
+                : `当前聚焦 ${visibleList.length}/${baseResolvedList.length} 道核心题（约 ${estimatedMinutes} 分钟），精力恢复后随时可切回标准档。`}
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* 周末查漏补缺：顺延缓冲池兜底调度栏 */}
       {activePlan.plan_type === 'weekend_review' && weekendDeferredEntries.length > 0 && (
@@ -739,12 +878,14 @@ export function DailyPracticePage() {
         </div>
       )}
 
-      {/* GoodNotes 手写 PDF 上传交卷 & Gemini 逐题批改 */}
+      {/* GoodNotes 手写 PDF 上传交卷 & Gemini 协同/API 批改 */}
       {course && (
         <SubmissionGraderPanel
           course={course}
           plan={activePlan}
           questions={visibleList.map((r) => r.question)}
+          energyTier={energyTier}
+          planStatus={planStatus}
         />
       )}
 
@@ -822,7 +963,7 @@ export function DailyPracticePage() {
         </div>
       )}
 
-      {/* 题目列表（随电量档位与周末合并/顺延缓冲池实时更新） */}
+      {/* 批改后快速复盘工具栏 + 题目列表（随电量档位与周末合并/顺延缓冲池实时更新） */}
       {visibleList.length === 0 ? (
         <div className="rounded-3xl bg-white p-8 text-center text-sm text-slate-500 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
           {energyTier === 'minimum' ? (
@@ -841,47 +982,206 @@ export function DailyPracticePage() {
           )}
         </div>
       ) : (
-        <div className="space-y-4">
-          {visibleList.map((entry, idx) => {
-            const { question: q, sectionTag } = entry;
-            const bannerKey = getBannerKey(entry);
-            const showBanner = hasMultiSections && bannerKey !== lastRenderedBannerKey;
-            lastRenderedBannerKey = bannerKey;
-            const isBlind = sectionTag === 'blind_mix' && blindHideMeta;
+        (() => {
+          const indexedList = visibleList.map((entry, idx) => ({ entry, indexNo: idx + 1 }));
+          const reviewCount = indexedList.filter(({ entry }) => {
+            const res = latestMap.get(entry.question.id)?.result;
+            return res === 'wrong' || res === 'partial' || res === 'careless';
+          }).length;
+          const unattemptedCount = indexedList.filter(
+            ({ entry }) => !latestMap.has(entry.question.id),
+          ).length;
 
-            return (
-              <div key={`${activePlan.id}-${q.id}`} className="space-y-3">
-                {showBanner && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border-l-4 border-blue-600 bg-slate-100 px-3.5 py-2 text-xs font-bold text-slate-800">
-                    <span>{getBannerLabel(bannerKey)}</span>
-                    {bannerKey === 'weekend_deferred' && (
-                      <span className="font-medium text-amber-700">
-                        共 {weekendDeferredEntries.length} 题（未做 {weekendDeferredPendingIds.length} 题）
-                      </span>
-                    )}
-                  </div>
-                )}
-                {entry.isDeferred && entry.deferredFromDay && (
-                  <div className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700">
-                    ↩ 顺延自 {entry.deferredFromDay}
-                  </div>
-                )}
-                <QuestionCard
-                  question={q}
-                  indexNo={idx + 1}
-                  latestAttempt={latestMap.get(q.id)}
-                  isFavorite={favSet.has(q.id)}
-                  inBasket={basketSet.has(q.id)}
-                  hideMeta={isBlind}
-                  onRecordResult={(res) => handleRecordResult(q.id, res, activePlan.id)}
-                  onToggleFavorite={() => handleToggleFavorite(q.id)}
-                  onToggleBasket={() => handleToggleBasket(q.id)}
-                  onFindSimilar={() => openSimilar(q)}
-                />
+          const filteredList = indexedList.filter(({ entry }) => {
+            const res = latestMap.get(entry.question.id)?.result;
+            if (statusFilter === 'review') {
+              return res === 'wrong' || res === 'partial' || res === 'careless';
+            }
+            if (statusFilter === 'unattempted') {
+              return !res;
+            }
+            return true;
+          });
+
+          const scrollToQuestion = (questionId: string) => {
+            const doScroll = () => {
+              const el = document.querySelector(`[data-question-id="${CSS.escape(questionId)}"]`);
+              el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            };
+            if (!filteredList.some(({ entry }) => entry.question.id === questionId)) {
+              setStatusFilter('all');
+              requestAnimationFrame(() => requestAnimationFrame(doScroll));
+            } else {
+              doScroll();
+            }
+          };
+
+          return (
+            <div className="space-y-4">
+              {/* 紧凑快筛栏 + 迷你题号跳板 */}
+              <div className="no-print flex flex-wrap items-center justify-between gap-2.5 rounded-3xl bg-white px-4 py-3 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter('all')}
+                    className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                      statusFilter === 'all'
+                        ? 'bg-slate-900 text-white shadow-xs'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80'
+                    }`}
+                  >
+                    全部 ({indexedList.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter('review')}
+                    className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                      statusFilter === 'review'
+                        ? 'bg-amber-500 text-white shadow-xs'
+                        : 'bg-amber-50 text-amber-800 hover:bg-amber-100'
+                    }`}
+                  >
+                    仅看错题与卡顿 ({reviewCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter('unattempted')}
+                    className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                      statusFilter === 'unattempted'
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80'
+                    }`}
+                  >
+                    未做 ({unattemptedCount})
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5" aria-label="迷你题号跳板">
+                  {indexedList.map(({ entry, indexNo }) => {
+                    const res = latestMap.get(entry.question.id)?.result;
+                    let dotCls = 'bg-slate-200 text-slate-600 hover:bg-slate-300';
+                    let titleSuffix = '未做';
+                    if (res === 'correct') {
+                      dotCls = 'bg-emerald-500 text-white hover:bg-emerald-600';
+                      titleSuffix = '已掌握';
+                    } else if (res === 'careless' || res === 'partial') {
+                      dotCls = 'bg-amber-500 text-white hover:bg-amber-600';
+                      titleSuffix = res === 'careless' ? '粗心' : '卡顿';
+                    } else if (res === 'wrong') {
+                      dotCls = 'bg-rose-500 text-white hover:bg-rose-600';
+                      titleSuffix = '不会';
+                    }
+                    return (
+                      <button
+                        key={entry.question.id}
+                        type="button"
+                        onClick={() => scrollToQuestion(entry.question.id)}
+                        title={`第 ${indexNo} 题 · ${titleSuffix}`}
+                        className={`flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-bold transition active:scale-95 ${dotCls}`}
+                      >
+                        {indexNo}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            );
-          })}
-        </div>
+
+              {filteredList.length === 0 ? (
+                <div className="rounded-3xl bg-white p-8 text-center text-sm text-slate-500 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
+                  {statusFilter === 'review' && (
+                    <MascotSticker
+                      src="/mascot/puzzle.png"
+                      alt="暂无错题与卡顿"
+                      className="mx-auto mb-3 h-24 w-auto object-contain"
+                    />
+                  )}
+                  <p>
+                    {statusFilter === 'review'
+                      ? '当前没有错题或卡顿题，继续保持！'
+                      : '当前筛选下暂无未做题目，已全部作答。'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter('all')}
+                    className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                  >
+                    查看全部题目
+                  </button>
+                </div>
+              ) : (
+                filteredList.map(({ entry, indexNo }) => {
+                  const { question: q } = entry;
+                  const bannerKey = getBannerKey(entry);
+                  const showBanner = hasMultiSections && bannerKey !== lastRenderedBannerKey;
+                  lastRenderedBannerKey = bannerKey;
+                  const isBlind = blindHideMeta;
+
+                  return (
+                    <div key={`${activePlan.id}-${q.id}`} className="space-y-3">
+                      {showBanner && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border-l-4 border-blue-600 bg-slate-100 px-3.5 py-2 text-xs font-bold text-slate-800">
+                          <span>{getBannerLabel(bannerKey)}</span>
+                          {bannerKey === 'weekend_deferred' && (
+                            <span className="font-medium text-amber-700">
+                              共 {weekendDeferredEntries.length} 题（未做 {weekendDeferredPendingIds.length} 题）
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      {entry.isDeferred && entry.deferredFromDay && (
+                        <div className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700">
+                          ↩ 顺延自 {entry.deferredFromDay}
+                        </div>
+                      )}
+                      <QuestionCard
+                        question={q}
+                        indexNo={indexNo}
+                        latestAttempt={latestMap.get(q.id)}
+                        isFavorite={favSet.has(q.id)}
+                        inBasket={basketSet.has(q.id)}
+                        hideMeta={isBlind}
+                        onRecordResult={(res) => handleRecordResult(q.id, res, activePlan.id)}
+                        onToggleFavorite={() => handleToggleFavorite(q.id)}
+                        onToggleBasket={() => handleToggleBasket(q.id)}
+                        onFindSimilar={() => openSimilar(q)}
+                      />
+                    </div>
+                  );
+                })
+              )}
+              {/* 当日任务全部清零掌握时的鼓励弹窗（/mascot/cheer.png） */}
+              {indexedList.length > 0 &&
+                unattemptedCount === 0 &&
+                reviewCount === 0 &&
+                dismissedCheerPlanId !== activePlan.id && (
+                  <div className="no-print flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-gradient-to-r from-emerald-50/90 via-teal-50/75 to-sky-50/80 p-5 shadow-[0_4px_20px_rgba(16,185,129,0.08)]">
+                    <div className="flex items-center gap-3.5">
+                      <MascotSticker
+                        src="/mascot/cheer.png"
+                        alt="当日任务全部清零"
+                        className="h-16 w-auto shrink-0 object-contain"
+                      />
+                      <div>
+                        <div className="text-sm font-bold text-emerald-950">
+                          太棒了！今日 {indexedList.length} 道题已全部攻克清零 🎉
+                        </div>
+                        <p className="mt-0.5 text-xs text-emerald-800">
+                          知识点掌握情况已自动同步至本地学习档案，去休息一下或继续下一天的节奏吧！
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setDismissedCheerPlanId(activePlan.id)}
+                      className="rounded-2xl bg-white px-3.5 py-2 text-xs font-semibold text-emerald-800 shadow-2xs transition hover:bg-emerald-100"
+                    >
+                      收起鼓励
+                    </button>
+                  </div>
+                )}
+            </div>
+          );
+        })()
       )}
 
       {modals}

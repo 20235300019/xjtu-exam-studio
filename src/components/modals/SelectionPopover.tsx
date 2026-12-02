@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ClipboardCopy, Sparkles } from 'lucide-react';
-import { buildCopyableContextPrompt } from '@/services/ai-client';
+import { buildGeminiQaArchivePrompt, copyTextPreservingGesture } from '@/services/gemini-collab';
 import { db } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
 import type { QuestionRecord } from '@/types';
@@ -96,15 +96,16 @@ export function SelectionPopover({ onAskAi }: SelectionPopoverProps) {
   const handleCopyClick = async () => {
     const q = await resolveQuestion();
     const course = activeCourseId ? await db.courses.get(activeCourseId) : undefined;
-    const text = buildCopyableContextPrompt({
+    const text = buildGeminiQaArchivePrompt({
       courseName: course?.name ?? '',
       question: q,
       selectedText: pop.text,
     });
-    try {
-      await navigator.clipboard.writeText(text);
-      showToast('已复制划词上下文提问，可粘贴到任意 AI 对话！', 'success');
-    } catch {
+    const res = copyTextPreservingGesture(text);
+    const asyncOk = res.asyncCopyPromise ? await res.asyncCopyPromise : false;
+    if (res.syncCopied || asyncOk) {
+      showToast('已复制划词上下文提问（含归档模板），可粘贴到 Gemini！', 'success');
+    } else {
       showToast('请点击「✨ 问 AI」在弹窗内一键复制', 'info');
     }
     setPop(null);

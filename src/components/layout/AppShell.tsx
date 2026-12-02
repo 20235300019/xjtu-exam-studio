@@ -6,11 +6,9 @@ import {
   Cloud,
   FolderOpen,
   Layers,
-  Lightbulb,
   Loader2,
   Package,
   PenTool,
-  SlidersHorizontal,
   Target,
   Wifi,
   WifiOff,
@@ -22,17 +20,16 @@ import type { InstalledCourseRecord } from '@/types';
 
 const NAV_ITEMS: Array<{
   id: NavView;
+  matchViews?: NavView[];
   label: string;
   shortLabel: string;
   icon: typeof CalendarDays;
 }> = [
   { id: 'overview', label: '复习总览 & 排班', shortLabel: '总览', icon: CalendarDays },
   { id: 'daily', label: '每日练习 & 交卷', shortLabel: '练习', icon: PenTool },
-  { id: 'bank', label: '分类真题库', shortLabel: '题库', icon: BookOpen },
-  { id: 'builder', label: '自由组卷 & 模考', shortLabel: '组卷', icon: SlidersHorizontal },
+  { id: 'bank', matchViews: ['bank', 'builder'], label: '分类题库 & 组卷', shortLabel: '题库', icon: BookOpen },
   { id: 'mistakes', label: '错题本 & 诊断', shortLabel: '错题', icon: Target },
-  { id: 'knowledge', label: '速查卡 & AI笔记', shortLabel: '知识', icon: Lightbulb },
-  { id: 'materials', label: '双学辅资料库', shortLabel: '资料', icon: FolderOpen },
+  { id: 'materials', matchViews: ['materials', 'knowledge'], label: '资料 & 速查卡', shortLabel: '资料', icon: FolderOpen },
 ];
 
 interface AppShellProps {
@@ -71,19 +68,19 @@ export function AppShell({ courses, children }: AppShellProps) {
 
   return (
     <div className="flex min-h-screen flex-col bg-[#F4F6F8]">
-      {/* 顶部栏（极简减法 + 胶囊分段切换 + 修复 iPad 竖屏右侧按钮裁切） */}
-      <header className="no-print sticky top-0 z-30 flex items-center justify-between gap-2.5 bg-white/85 px-4 py-3 backdrop-blur-xl shadow-[0_1px_12px_rgba(15,23,42,0.04)] lg:px-6">
-        <div className="flex shrink-0 items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-sm shadow-blue-600/20">
-            <Layers className="h-5 w-5" />
+      {/* 顶部栏（极简减法 + 紧凑分段胶囊 + 修复 iPad 竖屏右侧按钮裁切） */}
+      <header className="no-print sticky top-0 z-30 flex items-center justify-between gap-2 bg-white/85 px-4 py-2.5 backdrop-blur-xl shadow-[0_1px_12px_rgba(15,23,42,0.04)] lg:px-6">
+        <div className="flex shrink-0 items-center gap-2">
+          <div className="flex h-8 w-8 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-sm shadow-blue-600/20 sm:h-9 sm:w-9">
+            <Layers className="h-4 w-4 sm:h-5 sm:w-5" />
           </div>
-          <h1 className="whitespace-nowrap text-sm font-bold tracking-tight text-slate-900 sm:text-base">
+          <h1 className="hidden whitespace-nowrap text-sm font-bold tracking-tight text-slate-900 sm:block sm:text-base">
             XJTU Exam Studio
           </h1>
         </div>
 
         {/* 右侧：学科分段胶囊 + 快捷云同步 + 课程包/设置入口 */}
-        <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
+        <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 sm:gap-2">
           {courses.length > 0 && (
             <div className="flex min-w-0 max-w-full items-center gap-0.5 overflow-x-auto rounded-full bg-slate-100/90 p-1">
               {courses.map((c) => {
@@ -93,7 +90,7 @@ export function AppShell({ courses, children }: AppShellProps) {
                     key={c.id}
                     type="button"
                     onClick={() => setActiveCourseId(c.id)}
-                    className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold transition ${
+                    className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold transition sm:px-3 ${
                       active
                         ? 'bg-white text-slate-900 shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
@@ -111,27 +108,28 @@ export function AppShell({ courses, children }: AppShellProps) {
             disabled={syncing}
             onClick={handleQuickSync}
             title={hasWebDav ? '一键双向同步坚果云进度' : '配置坚果云 WebDAV 云同步'}
-            className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-slate-100/90 px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-200/80 disabled:opacity-50 sm:inline-flex"
+            className="inline-flex h-8 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full bg-slate-100/90 px-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-200/80 disabled:opacity-50 sm:px-3"
           >
             {syncing ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" />
             ) : (
               <Cloud className={`h-3.5 w-3.5 ${hasWebDav ? 'text-emerald-600' : 'text-slate-400'}`} />
             )}
-            <span>云同步</span>
+            <span className="hidden md:inline">云同步</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveView('library')}
-            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+            className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-semibold transition ${
               activeView === 'library'
-                ? 'bg-slate-900 text-white shadow-sm'
-                : 'bg-slate-100/90 text-slate-700 hover:bg-slate-200/80'
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'bg-slate-900 text-white shadow-sm hover:bg-slate-800'
             }`}
           >
             <Package className="h-3.5 w-3.5" />
-            <span>课程包 &amp; 设置</span>
+            <span className="hidden sm:inline">课程包 &amp; 设置</span>
+            <span className="sm:hidden">设置</span>
           </button>
         </div>
       </header>
@@ -142,7 +140,7 @@ export function AppShell({ courses, children }: AppShellProps) {
           <nav className="space-y-1">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
-              const active = activeView === item.id;
+              const active = item.matchViews ? item.matchViews.includes(activeView) : activeView === item.id;
               return (
                 <button
                   key={item.id}
@@ -196,20 +194,20 @@ export function AppShell({ courses, children }: AppShellProps) {
           </div>
         </aside>
 
-        <main className="min-w-0 flex-1 px-4 py-5 pb-28 sm:px-6 lg:px-8 lg:py-6 lg:pb-12">{children}</main>
+        <main className="min-w-0 flex-1 px-4 py-5 pb-[calc(7.5rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-8 lg:py-6 lg:pb-12">{children}</main>
       </div>
 
-      {/* 移动端 / iPad 竖屏：居中悬浮毛玻璃胶囊底部导航栏 */}
-      <nav className="no-print fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-1/2 z-30 flex w-[min(calc(100vw-1.25rem),34rem)] -translate-x-1/2 items-center justify-around rounded-full bg-white/80 px-2 py-1.5 shadow-lg shadow-slate-900/10 ring-1 ring-slate-900/5 backdrop-blur-xl lg:hidden">
+      {/* 移动端 / iPad 竖屏：精简 5 项居中悬浮毛玻璃胶囊底部导航栏 */}
+      <nav className="no-print fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-1/2 z-30 flex w-[min(calc(100vw-1.5rem),24rem)] -translate-x-1/2 items-center justify-around rounded-full bg-white/80 px-2 py-1.5 shadow-lg shadow-slate-900/10 ring-1 ring-slate-900/5 backdrop-blur-xl lg:hidden">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
-          const active = activeView === item.id;
+          const active = item.matchViews ? item.matchViews.includes(activeView) : activeView === item.id;
           return (
             <button
               key={item.id}
               type="button"
               onClick={() => setActiveView(item.id)}
-              className={`flex flex-col items-center gap-0.5 rounded-full px-2.5 py-1 text-[10px] font-medium transition ${
+              className={`flex flex-col items-center gap-0.5 rounded-full px-3.5 py-1 text-[10px] font-medium transition ${
                 active ? 'bg-blue-600/10 font-semibold text-blue-700' : 'text-slate-500 hover:text-slate-800'
               }`}
             >
