@@ -337,15 +337,21 @@ export function OverviewPage() {
 
   return (
     <div className="relative isolate space-y-6">
-      {/* 一、全局自然风景固定视差背景 + 轻量柔焦控亮遮罩 */}
+      {/* 一、全局自然风景固定背景（独立 <img> 标签避免 iPad Safari 拉伸 Bug，100% 清晰锐利） */}
       <div
         aria-hidden="true"
-        className="no-print fixed inset-0 -z-20 scale-105 bg-cover bg-center"
-        style={{ backgroundImage: "url('/bg-scenery.jpg')" }}
-      />
+        className="no-print pointer-events-none fixed inset-0 -z-20 overflow-hidden"
+      >
+        <img
+          src="/bg-scenery.jpg"
+          alt=""
+          draggable={false}
+          className="h-full w-full select-none object-cover object-[50%_48%]"
+        />
+      </div>
       <div
         aria-hidden="true"
-        className="no-print pointer-events-none fixed inset-0 -z-10 bg-gradient-to-b from-slate-900/25 via-slate-900/10 to-slate-900/30 backdrop-blur-[2px]"
+        className="no-print pointer-events-none fixed inset-0 -z-10 bg-gradient-to-b from-slate-900/20 via-transparent to-slate-900/25"
       />
 
       {/* 二、顶部 Bento 布局：贴合冰川雪峰与湖面色泽的液态玻璃卡片 */}
