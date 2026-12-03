@@ -27,6 +27,7 @@ import {
   type ScheduledQuestionEntry,
 } from '@/core';
 import { MascotSticker } from '@/components/mascot/MascotSticker';
+import { getCourseMascot } from '@/components/mascot/mascot-config';
 import { QuestionCard } from '@/components/question/QuestionCard';
 import { RichText } from '@/components/math/RichText';
 import { SubmissionGraderPanel } from '@/components/submissions/SubmissionGraderPanel';
@@ -451,6 +452,7 @@ export function DailyPracticePage() {
 
   let lastRenderedBannerKey: string | null = null;
   const heroGradient = getHeroGradientByCourse(activeCourseId, course?.short_name);
+  const mascot = getCourseMascot(course);
 
   const handleContinuePendingAiDraft = async () => {
     if (!pendingAiDraft) return;
@@ -663,7 +665,7 @@ export function DailyPracticePage() {
         </section>
       )}
 
-      {/* 每日章节头图化 Hero 卡片（学科低饱和深色微渐变 + 右上角 /mascot/peek.png 探头挂件） */}
+      {/* 每日章节头图化 Hero 卡片（学科低饱和深色微渐变 + 右上角按学科切换探头挂件） */}
       <div className="pt-9 sm:pt-11">
         <div
           className={`relative rounded-3xl bg-gradient-to-br ${heroGradient} p-6 text-white shadow-[0_12px_32px_rgba(15,23,42,0.18)] sm:p-7`}
@@ -672,11 +674,13 @@ export function DailyPracticePage() {
             <div className="absolute -top-16 -right-12 h-56 w-56 rounded-full bg-white/5 blur-3xl" />
           </div>
 
-          <div className="pointer-events-none absolute -top-[60px] right-5 z-20 sm:-top-[70px] sm:right-7">
+          <div className="absolute -top-[60px] right-5 z-20 sm:-top-[70px] sm:right-7">
             <MascotSticker
-              src="/mascot/peek.png"
-              alt="探头挂件"
-              className="h-[72px] w-auto select-none object-contain drop-shadow-[0_6px_12px_rgba(15,23,42,0.24)] sm:h-[84px]"
+              src={mascot.src.peek}
+              alt={`${mascot.name}探头挂件`}
+              interactive
+              bubbleText={mascot.lines.dailyPeekHover}
+              className="h-[72px] w-auto object-contain drop-shadow-[0_6px_12px_rgba(15,23,42,0.24)] sm:h-[84px]"
             />
           </div>
 
@@ -820,24 +824,24 @@ export function DailyPracticePage() {
         </div>
       </div>
 
-      {/* 保底档或已顺延结单后的温和提示卡片（/mascot/tired.png） */}
+      {/* 保底档或已顺延结单后的温和提示卡片 */}
       {(energyTier === 'minimum' || isDeferredClosed) && (
         <div className="no-print flex items-center gap-3.5 rounded-3xl bg-amber-50/75 px-5 py-3.5 shadow-[0_2px_12px_rgba(245,158,11,0.06)]">
           <MascotSticker
-            src="/mascot/tired.png"
-            alt="温和休息提示"
+            src={mascot.src.tired}
+            alt={`${mascot.name}温和休息提示`}
             className="h-14 w-auto shrink-0 object-contain"
           />
           <div className="min-w-0 flex-1 text-xs leading-relaxed text-amber-950">
             <div className="font-bold">
               {isDeferredClosed
-                ? `今日已结单，剩余 ${deferredFromHere.length} 题已温和顺延`
-                : '已切换至保底档，只保留核心高频拿分题'}
+                ? mascot.lines.dailyDeferredTitle(deferredFromHere.length)
+                : mascot.lines.dailyMinimumTitle}
             </div>
             <p className="mt-0.5 text-amber-800/90">
               {isDeferredClosed
-                ? '没关系，未做题目已自动流转到本周「周末查漏补缺」缓冲池，先好好休息一下吧。'
-                : `当前聚焦 ${visibleList.length}/${baseResolvedList.length} 道核心题（约 ${estimatedMinutes} 分钟），精力恢复后随时可切回标准档。`}
+                ? mascot.lines.dailyDeferredBody
+                : `当前聚焦 ${visibleList.length}/${baseResolvedList.length} 道核心题（约 ${estimatedMinutes} 分钟），${mascot.lines.dailyMinimumHint}。`}
             </p>
           </div>
         </div>
@@ -1086,14 +1090,14 @@ export function DailyPracticePage() {
                 <div className="rounded-3xl bg-white p-8 text-center text-sm text-slate-500 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
                   {statusFilter === 'review' && (
                     <MascotSticker
-                      src="/mascot/puzzle.png"
-                      alt="暂无错题与卡顿"
+                      src={mascot.src.puzzle}
+                      alt={`${mascot.name}暂无错题与卡顿`}
                       className="mx-auto mb-3 h-24 w-auto object-contain"
                     />
                   )}
                   <p>
                     {statusFilter === 'review'
-                      ? '当前没有错题或卡顿题，继续保持！'
+                      ? mascot.lines.dailyEmptyReview
                       : '当前筛选下暂无未做题目，已全部作答。'}
                   </p>
                   <button
@@ -1145,7 +1149,7 @@ export function DailyPracticePage() {
                   );
                 })
               )}
-              {/* 当日任务全部清零掌握时的鼓励弹窗（/mascot/cheer.png） */}
+              {/* 当日任务全部清零掌握时的鼓励弹窗 */}
               {indexedList.length > 0 &&
                 unattemptedCount === 0 &&
                 reviewCount === 0 &&
@@ -1153,16 +1157,16 @@ export function DailyPracticePage() {
                   <div className="no-print flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-gradient-to-r from-emerald-50/90 via-teal-50/75 to-sky-50/80 p-5 shadow-[0_4px_20px_rgba(16,185,129,0.08)]">
                     <div className="flex items-center gap-3.5">
                       <MascotSticker
-                        src="/mascot/cheer.png"
-                        alt="当日任务全部清零"
+                        src={mascot.src.cheer}
+                        alt={`${mascot.name}当日任务全部清零`}
                         className="h-16 w-auto shrink-0 object-contain"
                       />
                       <div>
                         <div className="text-sm font-bold text-emerald-950">
-                          太棒了！今日 {indexedList.length} 道题已全部攻克清零 🎉
+                          {mascot.lines.dailyCheerTitle(indexedList.length)}
                         </div>
                         <p className="mt-0.5 text-xs text-emerald-800">
-                          知识点掌握情况已自动同步至本地学习档案，去休息一下或继续下一天的节奏吧！
+                          {mascot.lines.dailyCheerBody}
                         </p>
                       </div>
                     </div>

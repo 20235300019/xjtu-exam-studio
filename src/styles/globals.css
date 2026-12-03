@@ -34,6 +34,17 @@
   }
 }
 
+@keyframes mascot-pop {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 .copy-morph-clip {
   transition:
     scale 300ms var(--ease),
@@ -83,12 +94,17 @@
   animation: chip-in 320ms var(--spring);
 }
 
+.mascot-enter {
+  animation: mascot-pop 220ms var(--spring);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .copy-morph-clip,
   .copy-morph-check,
   .copy-morph-text,
   .plan-ring,
   .tag-chip-in,
+  .mascot-enter,
   .ui-motion-control {
     transition-duration: 0s !important;
     transition-delay: 0s !important;

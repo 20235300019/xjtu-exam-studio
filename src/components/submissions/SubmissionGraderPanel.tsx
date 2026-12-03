@@ -15,6 +15,7 @@ import {
 import type { EnergyTier } from '@/core/study-scheduler';
 import { detectPlanFromFilename } from '@/core/plan-detector';
 import { MascotSticker } from '@/components/mascot/MascotSticker';
+import { getCourseMascot } from '@/components/mascot/mascot-config';
 import { CopyButton } from '@/components/ui/CopyButton';
 import {
   buildGeminiCollabGradingPrompt,
@@ -605,28 +606,33 @@ export function SubmissionGraderPanel({
       )}
 
       {/* AI 批改全对鼓励弹窗 */}
-      {showAllCorrectCheer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-sm rounded-3xl bg-white p-6 text-center shadow-2xl">
-            <MascotSticker
-              src="/mascot/cheer.png"
-              alt="AI 批改全对鼓励"
-              className="mx-auto mb-3 h-28 w-auto object-contain"
-            />
-            <h4 className="text-base font-bold text-slate-900">太棒了！AI 批改全部正确 🎉</h4>
-            <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-              这份手写答卷已逐题核验并完成批改，所有掌握状态与记录均已就绪！
-            </p>
-            <button
-              type="button"
-              onClick={() => setShowAllCorrectCheer(false)}
-              className="mt-4 w-full rounded-2xl bg-blue-600 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-blue-700"
-            >
-              继续查看题目
-            </button>
+      {showAllCorrectCheer && (() => {
+        const mascot = getCourseMascot(course);
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 p-4 backdrop-blur-xs">
+            <div className="w-full max-w-sm rounded-3xl bg-white p-6 text-center shadow-2xl">
+              <MascotSticker
+                src={mascot.src.cheer}
+                alt={`${mascot.name} AI 批改全对鼓励`}
+                className="mx-auto mb-3 h-28 w-auto object-contain"
+              />
+              <h4 className="text-base font-bold text-slate-900">
+                {mascot.lines.graderAllCorrectTitle}
+              </h4>
+              <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+                {mascot.lines.graderAllCorrectBody}
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowAllCorrectCheer(false)}
+                className="mt-4 w-full rounded-2xl bg-blue-600 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-blue-700"
+              >
+                继续查看题目
+              </button>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </section>
   );
 }

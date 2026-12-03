@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { computeCoursePressureStats } from '@/core';
 import { MascotSticker } from '@/components/mascot/MascotSticker';
+import { getCourseMascot } from '@/components/mascot/mascot-config';
 import { QuestionCard } from '@/components/question/QuestionCard';
 import { TideProgress } from '@/components/ui/TideProgress';
 import {
@@ -301,6 +302,7 @@ export function OverviewPage() {
   const progressMap = new Map(allPlanProgress.map((pp) => [pp.plan_id, pp.status]));
 
   const courseTheme = getCourseVisualTheme(activeCourse);
+  const mascot = getCourseMascot(activeCourse);
   const calendarWeek = computeCalendarScheduleWeek(scheduleProfile);
   const currentScheduleWeek = scheduleWeek ?? calendarWeek;
   const isOddWeek = currentScheduleWeek % 2 === 1;
@@ -407,8 +409,8 @@ export function OverviewPage() {
               </div>
 
               <MascotSticker
-                src="/mascot/overview.png"
-                alt="总览挂件"
+                src={mascot.src.puzzle}
+                alt={`${mascot.name}总览挂件`}
                 className="hidden w-20 shrink-0 object-contain opacity-95 xl:block"
               />
             </div>
