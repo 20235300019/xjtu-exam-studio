@@ -40,18 +40,15 @@ import type { z } from 'zod';
 type ScheduleDay = z.infer<typeof ScheduleDaySchema>;
 
 interface CourseVisualTheme {
-  heroGradient: string;
-  heroShadow: string;
-  heroBlobClass: string;
-  tideInk: string;
+  heroBgClass: string;
   accentHex: string;
 }
 
-const LIQUID_GLASS_BASE =
-  'relative overflow-hidden rounded-2xl backdrop-blur-2xl backdrop-saturate-150 border border-white/40 before:pointer-events-none before:absolute before:inset-0 before:bg-[image:radial-gradient(100%_65%_at_18%_0%,rgba(255,255,255,0.42)_0%,rgba(255,255,255,0.12)_32%,transparent_60%),linear-gradient(125deg,rgba(255,255,255,0.22)_0%,transparent_40%,rgba(255,255,255,0.08)_100%)]';
+const LAKE_TODAY_COLOR = '#1E6B7B';
+const TIDE_LAKE_COLOR = '#1B6B73';
 
 const GLASS_ICON_BADGE =
-  'flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/25 bg-white/18 text-white/95 backdrop-blur-md';
+  'flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/30 bg-white/18 text-white backdrop-blur-md';
 
 function getCourseVisualTheme(
   course: Pick<InstalledCourseRecord, 'id' | 'short_name' | 'name'> | null | undefined,
@@ -59,42 +56,26 @@ function getCourseVisualTheme(
   const key = `${course?.id ?? ''} ${course?.short_name ?? ''} ${course?.name ?? ''}`.toLowerCase();
   if (key.includes('chem') || key.includes('大化') || key.includes('化学')) {
     return {
-      heroGradient: 'bg-gradient-to-br from-[#0B3B2E]/76 via-[#115743]/70 to-[#166E55]/66',
-      heroShadow:
-        'shadow-[inset_0_1.5px_1px_rgba(255,255,255,0.65),inset_0_-1.5px_2px_rgba(0,0,0,0.18),0_14px_30px_-10px_rgba(16,110,85,0.38)]',
-      heroBlobClass: 'bg-gradient-to-tr from-emerald-400/80 to-teal-300/75',
-      tideInk: '#0F4638',
-      accentHex: '#0F4638',
+      heroBgClass: 'bg-[#16423E]/42',
+      accentHex: LAKE_TODAY_COLOR,
     };
   }
   if (key.includes('cs') || key.includes('大机基') || key.includes('机') || key.includes('c语言')) {
     return {
-      heroGradient: 'bg-gradient-to-br from-[#163147]/76 via-[#1F4563]/70 to-[#285B78]/66',
-      heroShadow:
-        'shadow-[inset_0_1.5px_1px_rgba(255,255,255,0.65),inset_0_-1.5px_2px_rgba(0,0,0,0.18),0_14px_30px_-10px_rgba(25,75,115,0.36)]',
-      heroBlobClass: 'bg-gradient-to-tr from-cyan-400/80 to-sky-400/75',
-      tideInk: '#1E4054',
-      accentHex: '#1E4054',
+      heroBgClass: 'bg-[#1A3F52]/42',
+      accentHex: LAKE_TODAY_COLOR,
     };
   }
   if (key.includes('linalg') || key.includes('线代')) {
     return {
-      heroGradient: 'bg-gradient-to-br from-[#271B45]/76 via-[#392666]/70 to-[#4E3185]/66',
-      heroShadow:
-        'shadow-[inset_0_1.5px_1px_rgba(255,255,255,0.65),inset_0_-1.5px_2px_rgba(0,0,0,0.18),0_14px_30px_-10px_rgba(78,49,133,0.36)]',
-      heroBlobClass: 'bg-gradient-to-tr from-violet-400/80 to-fuchsia-400/70',
-      tideInk: '#352054',
-      accentHex: '#352054',
+      heroBgClass: 'bg-[#302D4F]/42',
+      accentHex: LAKE_TODAY_COLOR,
     };
   }
-  // 默认及高数 III（午夜靛玻璃）
+  // 默认及高数 III：冰川深青蓝玻璃
   return {
-    heroGradient: 'bg-gradient-to-br from-[#14203E]/76 via-[#1E2E63]/70 to-[#2B2B78]/66',
-    heroShadow:
-      'shadow-[inset_0_1.5px_1px_rgba(255,255,255,0.65),inset_0_-1.5px_2px_rgba(0,0,0,0.18),0_14px_30px_-10px_rgba(36,48,118,0.38)]',
-    heroBlobClass: 'bg-gradient-to-tr from-blue-500/80 to-indigo-400/75',
-    tideInk: '#1B234E',
-    accentHex: '#1B234E',
+    heroBgClass: 'bg-[#1B3A4B]/42',
+    accentHex: LAKE_TODAY_COLOR,
   };
 }
 
@@ -355,26 +336,23 @@ export function OverviewPage() {
   };
 
   return (
-    <div className="space-y-6">
-      {/* 一、顶部 Bento 布局：深色矿物系 · 液态玻璃 / 水珠通透质感 */}
-      <section className="relative isolate grid grid-cols-1 gap-4 md:grid-cols-12">
-        {/* 底层弥散彩色光斑：为 backdrop-blur 提供真实流动光影折射 */}
-        <div
-          aria-hidden="true"
-          className={`pointer-events-none absolute -top-4 left-4 -z-10 h-52 w-64 rounded-full opacity-45 blur-3xl ${courseTheme.heroBlobClass}`}
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-4 right-10 -z-10 h-44 w-64 rounded-full bg-gradient-to-tr from-sky-400/80 to-emerald-400/75 opacity-45 blur-3xl"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute right-6 -bottom-4 -z-10 h-44 w-64 rounded-full bg-gradient-to-tr from-rose-400/75 to-amber-400/80 opacity-45 blur-3xl"
-        />
+    <div className="relative isolate space-y-6">
+      {/* 一、全局自然风景固定视差背景 + 轻量柔焦控亮遮罩 */}
+      <div
+        aria-hidden="true"
+        className="no-print fixed inset-0 -z-20 scale-105 bg-cover bg-center"
+        style={{ backgroundImage: "url('/bg-scenery.jpg')" }}
+      />
+      <div
+        aria-hidden="true"
+        className="no-print pointer-events-none fixed inset-0 -z-10 bg-gradient-to-b from-slate-900/25 via-slate-900/10 to-slate-900/30 backdrop-blur-[2px]"
+      />
 
-        {/* 左上学科主卡（5 列） */}
+      {/* 二、顶部 Bento 布局：贴合冰川雪峰与湖面色泽的液态玻璃卡片 */}
+      <section className="grid grid-cols-1 gap-4 md:grid-cols-12">
+        {/* 左上学科主卡（5 列 · 冰川深青蓝低饱和玻璃） */}
         <div
-          className={`md:col-span-5 flex flex-col justify-between p-5 sm:p-6 ${LIQUID_GLASS_BASE} ${courseTheme.heroGradient} ${courseTheme.heroShadow}`}
+          className={`liquid-glass relative overflow-hidden rounded-2xl md:col-span-5 flex flex-col justify-between p-5 sm:p-6 ${courseTheme.heroBgClass}`}
         >
           <div className="relative z-10 flex h-full flex-col justify-between gap-5">
             <div>
@@ -449,41 +427,37 @@ export function OverviewPage() {
           </div>
         </div>
 
-        {/* 右上 2×2 四格指标卡（7 列） */}
+        {/* 右上 2×2 四格指标卡（7 列 · 风景取色液态玻璃） */}
         <div className="md:col-span-7 grid grid-cols-2 gap-3.5">
-          {/* 1. 题库覆盖进度（深海岩青玻璃） */}
-          <div
-            className={`flex flex-col justify-between p-4 sm:p-5 ${LIQUID_GLASS_BASE} bg-gradient-to-br from-[#16314A]/76 to-[#234E73]/68 shadow-[inset_0_1.5px_1px_rgba(255,255,255,0.65),inset_0_-1.5px_2px_rgba(0,0,0,0.18),0_14px_30px_-10px_rgba(25,75,115,0.36)]`}
-          >
+          {/* 1. 题库覆盖进度（雪山冷蓝玻璃） */}
+          <div className="liquid-glass relative flex flex-col justify-between overflow-hidden rounded-2xl bg-[#24435C]/38 p-4 sm:p-5">
             <div className="relative z-10">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-white/80">题库覆盖进度</span>
+                <span className="text-xs font-medium text-white/85">题库覆盖进度</span>
                 <span className={GLASS_ICON_BADGE}>
                   <BookOpen className="h-4 w-4" />
                 </span>
               </div>
               <div className="mt-2.5 text-3xl font-bold text-white tabular-nums">
                 {doneCount}{' '}
-                <span className="text-sm font-normal text-white/65">/ {questions.length}</span>
+                <span className="text-sm font-normal text-white/70">/ {questions.length}</span>
               </div>
             </div>
             <div className="relative z-10 mt-3.5">
               <div className="h-1 w-full overflow-hidden rounded-full bg-white/22">
                 <div
-                  className="h-full rounded-full bg-sky-300/95 transition-all"
+                  className="h-full rounded-full bg-sky-200/95 transition-all"
                   style={{ width: `${coveragePct}%` }}
                 />
               </div>
             </div>
           </div>
 
-          {/* 2. 已掌握题数（深森墨绿玻璃） */}
-          <div
-            className={`flex flex-col justify-between p-4 sm:p-5 ${LIQUID_GLASS_BASE} bg-gradient-to-br from-[#0D382C]/76 to-[#17614C]/68 shadow-[inset_0_1.5px_1px_rgba(255,255,255,0.65),inset_0_-1.5px_2px_rgba(0,0,0,0.18),0_14px_30px_-10px_rgba(16,110,85,0.38)]`}
-          >
+          {/* 2. 已掌握题数（松石湖绿玻璃） */}
+          <div className="liquid-glass relative flex flex-col justify-between overflow-hidden rounded-2xl bg-[#165054]/40 p-4 sm:p-5">
             <div className="relative z-10">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-white/80">已掌握题数</span>
+                <span className="text-xs font-medium text-white/85">已掌握题数</span>
                 <span className={GLASS_ICON_BADGE}>
                   <CheckCircle2 className="h-4 w-4" />
                 </span>
@@ -493,19 +467,17 @@ export function OverviewPage() {
               </div>
             </div>
             <div className="relative z-10 mt-3">
-              <span className="inline-flex items-center rounded-full border border-white/20 bg-white/16 px-2.5 py-0.5 text-[11px] font-medium text-emerald-100 tabular-nums">
+              <span className="inline-flex items-center rounded-full border border-white/25 bg-white/16 px-2.5 py-0.5 text-[11px] font-medium text-teal-50 tabular-nums">
                 收藏好题：{favorites.length} 题
               </span>
             </div>
           </div>
 
-          {/* 3. 待攻克错题（勃艮第酒红玻璃） */}
-          <div
-            className={`flex flex-col justify-between p-4 sm:p-5 ${LIQUID_GLASS_BASE} bg-gradient-to-br from-[#421826]/76 to-[#6B273B]/68 shadow-[inset_0_1.5px_1px_rgba(255,255,255,0.65),inset_0_-1.5px_2px_rgba(0,0,0,0.18),0_14px_30px_-10px_rgba(140,35,60,0.34)]`}
-          >
+          {/* 3. 待攻克错题（暮色岩棕红玻璃） */}
+          <div className="liquid-glass relative flex flex-col justify-between overflow-hidden rounded-2xl bg-[#5A323A]/42 p-4 sm:p-5">
             <div className="relative z-10">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-white/80">待攻克错题</span>
+                <span className="text-xs font-medium text-white/85">待攻克错题</span>
                 <span className={GLASS_ICON_BADGE}>
                   <Target className="h-4 w-4" />
                 </span>
@@ -514,20 +486,20 @@ export function OverviewPage() {
                 {mistakeCount}
               </div>
             </div>
-            <div className="relative z-10 mt-3 text-xs text-rose-100/85 tabular-nums">
+            <div className="relative z-10 mt-3 text-xs text-rose-100/90 tabular-nums">
               累计作答：{attemptsDesc.length} 次
             </div>
           </div>
 
-          {/* 4. 今日到期复习（烟熏古铜玻璃） */}
+          {/* 4. 今日到期复习（暖阳沙金玻璃） */}
           <button
             type="button"
             onClick={() => setShowDueDrawer((v) => !v)}
-            className={`flex flex-col justify-between p-4 text-left transition hover:brightness-110 active:scale-[0.99] sm:p-5 ${LIQUID_GLASS_BASE} bg-gradient-to-br from-[#3F2A16]/76 to-[#694622]/68 shadow-[inset_0_1.5px_1px_rgba(255,255,255,0.65),inset_0_-1.5px_2px_rgba(0,0,0,0.18),0_14px_30px_-10px_rgba(140,85,30,0.34)]`}
+            className="liquid-glass relative flex flex-col justify-between overflow-hidden rounded-2xl bg-[#5E4B2C]/40 p-4 text-left transition hover:brightness-110 active:scale-[0.99] sm:p-5"
           >
             <div className="relative z-10 w-full">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-white/75">今日到期复习</span>
+                <span className="text-xs font-medium text-white/85">今日到期复习</span>
                 <span className={GLASS_ICON_BADGE}>
                   <Flame className="h-4 w-4" />
                 </span>
@@ -536,7 +508,7 @@ export function OverviewPage() {
                 {dueQuestions.length}
               </div>
             </div>
-            <div className="relative z-10 mt-3 text-xs font-medium text-amber-200">
+            <div className="relative z-10 mt-3 text-xs font-medium text-amber-100">
               {dueQuestions.length > 0
                 ? showDueDrawer
                   ? '点击收起复习队列'
@@ -549,21 +521,21 @@ export function OverviewPage() {
 
       {/* 遗忘曲线「今日到期复习」展开区 */}
       {showDueDrawer && dueQuestions.length > 0 && (
-        <section className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/40 p-5">
-          <div className="flex items-center justify-between">
-            <h3 className="flex items-center gap-1.5 text-sm font-bold text-amber-900">
-              <Flame className="h-4 w-4 text-amber-600" />
+        <section className="liquid-glass relative space-y-3 overflow-hidden rounded-2xl bg-amber-50/75 p-5">
+          <div className="relative z-10 flex items-center justify-between">
+            <h3 className="flex items-center gap-1.5 text-sm font-bold text-amber-950">
+              <Flame className="h-4 w-4 text-amber-700" />
               遗忘曲线到期队列（共 {dueQuestions.length} 题，打卡后自动安排下次间隔）
             </h3>
             <button
               type="button"
               onClick={() => setShowDueDrawer(false)}
-              className="text-xs font-semibold text-amber-700 hover:underline"
+              className="text-xs font-semibold text-amber-800 hover:underline"
             >
               收起
             </button>
           </div>
-          <div className="space-y-3">
+          <div className="relative z-10 space-y-3">
             {dueQuestions.slice(0, 10).map((q, idx) => (
               <QuestionCard
                 key={q.id}
@@ -582,262 +554,262 @@ export function OverviewPage() {
         </section>
       )}
 
-      {/* 二、日程区：顶部 7 天日期条 + 双列日程卡 + WeekRangeInput */}
+      {/* 三、日程区：高透白液态玻璃容器 + 7 天日期条 + 双列日程卡 */}
       {scheduleProfile && activeScheduleDays.length > 0 && (
-        <section className="rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(15,23,42,0.04)] sm:p-6">
-          {/* 头部栏 */}
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h3 className="flex items-center gap-2 text-base font-bold text-slate-900">
-                <CalendarDays className="h-4 w-4 text-blue-600" />
-                <span>
-                  第 {currentScheduleWeek} 周 · {selectedWeekMonth}月
-                </span>
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
-                  {isOddWeek ? '单周' : '双周'}
-                </span>
-              </h3>
-              <p className="mt-0.5 text-xs text-slate-500">
-                {scheduleProfile.name} · 点左侧复选框一键打卡画横线，点任务名直跳当日练习卷。
-              </p>
+        <section className="liquid-glass relative overflow-hidden rounded-2xl bg-white/52 p-5 sm:p-6">
+          <div className="relative z-10">
+            {/* 头部栏 */}
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="flex items-center gap-2 text-base font-bold text-slate-900">
+                  <CalendarDays className="h-4 w-4 text-[#1E6B7B]" />
+                  <span>
+                    第 {currentScheduleWeek} 周 · {selectedWeekMonth}月
+                  </span>
+                  <span className="rounded-full border border-white/55 bg-white/60 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                    {isOddWeek ? '单周' : '双周'}
+                  </span>
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-600">
+                  {scheduleProfile.name} · 点左侧复选框一键打卡画横线，点任务名直跳当日练习卷。
+                </p>
+              </div>
+
+              <WeekRangeInput
+                week={currentScheduleWeek}
+                minWeek={scheduleProfile.start_week}
+                maxWeek={scheduleProfile.end_week}
+                anchorWeek={SCHEDULE_ANCHOR_WEEK}
+                anchorWeekStart={SCHEDULE_ANCHOR_MONDAY}
+                weekStartsOn="mon"
+                onChange={(w) => {
+                  setScheduleWeek(w);
+                  setFocusedDayKey(null);
+                }}
+              />
             </div>
 
-            <WeekRangeInput
-              week={currentScheduleWeek}
-              minWeek={scheduleProfile.start_week}
-              maxWeek={scheduleProfile.end_week}
-              anchorWeek={SCHEDULE_ANCHOR_WEEK}
-              anchorWeekStart={SCHEDULE_ANCHOR_MONDAY}
-              weekStartsOn="mon"
-              onChange={(w) => {
-                setScheduleWeek(w);
-                setFocusedDayKey(null);
-              }}
-            />
-          </div>
-
-          {/* 顶部 7 天横向日期条 */}
-          <div className="grid grid-cols-7 divide-x divide-slate-200/70 overflow-hidden rounded-2xl border border-slate-200/80 bg-slate-50/40">
-            {stripDates.map((item) => {
-              const isFocused = item.targetDayKey !== null && focusedDayKey === item.targetDayKey;
-              return (
-                <button
-                  key={item.label}
-                  type="button"
-                  disabled={!item.targetDayKey}
-                  onClick={() => handleSelectStripDay(item.targetDayKey)}
-                  className={`flex flex-col items-center justify-center gap-1 py-2.5 text-center transition ${
-                    item.isToday
-                      ? 'bg-blue-50/70'
-                      : isFocused
-                        ? 'bg-slate-100/90'
-                        : 'hover:bg-white/90'
-                  } disabled:cursor-default disabled:opacity-60`}
-                >
-                  <span
-                    className={`text-[11px] font-medium ${
-                      item.isToday ? 'font-semibold text-blue-700' : 'text-slate-500'
-                    }`}
-                  >
-                    {item.label}
-                  </span>
-                  <span
-                    className={`flex h-7 w-7 items-center justify-center rounded-full text-xs tabular-nums transition ${
+            {/* 顶部 7 天横向日期条 */}
+            <div className="grid grid-cols-7 divide-x divide-white/50 overflow-hidden rounded-2xl border border-white/50 bg-white/45">
+              {stripDates.map((item) => {
+                const isFocused = item.targetDayKey !== null && focusedDayKey === item.targetDayKey;
+                return (
+                  <button
+                    key={item.label}
+                    type="button"
+                    disabled={!item.targetDayKey}
+                    onClick={() => handleSelectStripDay(item.targetDayKey)}
+                    className={`flex flex-col items-center justify-center gap-1 py-2.5 text-center transition ${
                       item.isToday
-                        ? 'border-[1.5px] border-blue-600 bg-blue-50/90 font-bold text-blue-700 shadow-2xs'
+                        ? 'bg-[#1E6B7B]/12'
                         : isFocused
-                          ? 'bg-slate-900 font-semibold text-white'
-                          : 'font-semibold text-slate-800'
+                          ? 'bg-white/65'
+                          : 'hover:bg-white/60'
+                    } disabled:cursor-default disabled:opacity-60`}
+                  >
+                    <span
+                      className={`text-[11px] font-medium ${
+                        item.isToday ? 'font-semibold text-[#15525F]' : 'text-slate-600'
+                      }`}
+                    >
+                      {item.label}
+                    </span>
+                    <span
+                      className={`flex h-7 w-7 items-center justify-center rounded-full text-xs tabular-nums transition ${
+                        item.isToday
+                          ? 'border-[1.5px] border-[#1E6B7B] bg-[#1E6B7B]/15 font-bold text-[#15525F] shadow-2xs'
+                          : isFocused
+                            ? 'bg-slate-900 font-semibold text-white'
+                            : 'font-semibold text-slate-900'
+                      }`}
+                    >
+                      {item.date.getDate()}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* 下方双列日程卡片网格 */}
+            <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
+              {activeScheduleDays.map((dayItem) => {
+                const isToday =
+                  currentScheduleWeek === calendarWeek &&
+                  todayTokens.some((token) => dayItem.day.includes(token));
+                const isFocused = focusedDayKey === dayItem.day;
+
+                return (
+                  <div
+                    key={dayItem.day}
+                    ref={(el) => {
+                      cardRefs.current[dayItem.day] = el;
+                    }}
+                    className={`rounded-2xl p-4 transition ${
+                      isToday
+                        ? 'border-[1.5px] border-[#1E6B7B] bg-[#1E6B7B]/10 shadow-[0_6px_18px_-6px_rgba(30,107,123,0.22)]'
+                        : isFocused
+                          ? 'border-[1.5px] border-[#1E6B7B]/70 bg-white/60 shadow-xs'
+                          : 'border border-white/50 bg-white/45'
                     }`}
                   >
-                    {item.date.getDate()}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* 下方双列日程卡片网格 */}
-          <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
-            {activeScheduleDays.map((dayItem) => {
-              const isToday =
-                currentScheduleWeek === calendarWeek &&
-                todayTokens.some((token) => dayItem.day.includes(token));
-              const isFocused = focusedDayKey === dayItem.day;
-
-              return (
-                <div
-                  key={dayItem.day}
-                  ref={(el) => {
-                    cardRefs.current[dayItem.day] = el;
-                  }}
-                  style={isToday ? { borderColor: courseTheme.accentHex } : undefined}
-                  className={`rounded-2xl p-4 transition ${
-                    isToday
-                      ? 'border-[1.5px] bg-blue-50/35 shadow-[0_4px_16px_-6px_rgba(37,99,235,0.16)]'
-                      : isFocused
-                        ? 'border-[1.5px] border-blue-400/80 bg-blue-50/20 shadow-xs'
-                        : 'border border-slate-200/80 bg-slate-50/60'
-                  }`}
-                >
-                  {/* 卡顶：左对齐星期与空档摘要，右对齐预计耗时 */}
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-sm font-bold text-slate-900">{dayItem.day}</span>
-                        {isToday && (
-                          <span
-                            style={{ backgroundColor: courseTheme.accentHex }}
-                            className="rounded-full px-2 py-0.5 text-[10px] font-bold text-white"
-                          >
-                            今日
-                          </span>
-                        )}
-                      </div>
-                      {dayItem.free_window ? (
-                        <div className="mt-0.5 text-[11px] font-medium text-blue-700">
-                          {dayItem.free_window}
+                    {/* 卡顶：左对齐星期与空档摘要，右对齐预计耗时 */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-sm font-bold text-slate-900">{dayItem.day}</span>
+                          {isToday && (
+                            <span className="rounded-full bg-[#1E6B7B] px-2 py-0.5 text-[10px] font-bold text-white">
+                              今日
+                            </span>
+                          )}
                         </div>
-                      ) : (
-                        dayItem.course_summary && (
-                          <div className="mt-0.5 text-[11px] text-slate-500">
+                        {dayItem.free_window ? (
+                          <div className="mt-0.5 text-[11px] font-semibold text-[#15525F]">
+                            {dayItem.free_window}
+                          </div>
+                        ) : (
+                          dayItem.course_summary && (
+                            <div className="mt-0.5 text-[11px] text-slate-600">
+                              {dayItem.course_summary}
+                            </div>
+                          )
+                        )}
+                        {dayItem.free_window && dayItem.course_summary && (
+                          <div className="mt-0.5 text-[11px] text-slate-600">
                             {dayItem.course_summary}
                           </div>
-                        )
-                      )}
-                      {dayItem.free_window && dayItem.course_summary && (
-                        <div className="mt-0.5 text-[11px] text-slate-500">
-                          {dayItem.course_summary}
-                        </div>
-                      )}
+                        )}
+                      </div>
+
+                      <span className="shrink-0 rounded-full border border-white/60 bg-white/60 px-2.5 py-0.5 text-[11px] font-medium text-slate-700 tabular-nums">
+                        约 {dayItem.total_minutes} 分钟
+                      </span>
                     </div>
 
-                    <span className="shrink-0 rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] font-medium text-slate-600 tabular-nums">
-                      约 {dayItem.total_minutes} 分钟
-                    </span>
-                  </div>
+                    {/* 横向条状任务项 */}
+                    <div className="mt-3 space-y-1.5">
+                      {dayItem.slots.map((slot, idx) => {
+                        const pid = planLookup.get(
+                          `${slot.course_id}::W${currentScheduleWeek}::${slot.day_slot}`,
+                        );
+                        const status = pid ? progressMap.get(pid) ?? 'todo' : 'todo';
+                        const isDone = status === 'graded';
+                        const subjectColor = getSlotSubjectColor(slot.course_id, courseMap);
 
-                  {/* 横向条状任务项 */}
-                  <div className="mt-3 space-y-1.5">
-                    {dayItem.slots.map((slot, idx) => {
-                      const pid = planLookup.get(
-                        `${slot.course_id}::W${currentScheduleWeek}::${slot.day_slot}`,
-                      );
-                      const status = pid ? progressMap.get(pid) ?? 'todo' : 'todo';
-                      const isDone = status === 'graded';
-                      const subjectColor = getSlotSubjectColor(slot.course_id, courseMap);
-
-                      return (
-                        <div
-                          key={idx}
-                          className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 text-xs transition ${
-                            isDone
-                              ? 'border-emerald-200 bg-emerald-50/60 text-slate-400 line-through'
-                              : 'border-slate-200/90 bg-white text-slate-800 hover:border-slate-300'
-                          }`}
-                        >
-                          <span
-                            aria-hidden="true"
-                            style={{ backgroundColor: subjectColor }}
-                            className="w-1 self-stretch rounded-full opacity-85"
-                          />
-                          <input
-                            type="checkbox"
-                            checked={isDone}
-                            disabled={!pid}
-                            style={{ accentColor: subjectColor }}
-                            onChange={async () => {
-                              if (!pid) return;
-                              await updatePlanStatus(
-                                pid,
-                                slot.course_id,
-                                isDone ? 'todo' : 'graded',
-                              );
-                              showToast(
-                                isDone ? `已取消 ${pid} 打卡` : `✅ 已打卡完成 ${pid}`,
-                                'success',
-                              );
-                            }}
-                            className="h-3.5 w-3.5 shrink-0 cursor-pointer rounded border-slate-300"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (pid) jumpToPlan(slot.course_id, pid);
-                              else showToast('请先导入对应学科课程包', 'error');
-                            }}
-                            className="min-w-0 flex-1 truncate text-left font-medium hover:text-blue-700"
+                        return (
+                          <div
+                            key={idx}
+                            className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 text-xs transition ${
+                              isDone
+                                ? 'border-emerald-200/80 bg-emerald-50/75 text-slate-500 line-through'
+                                : 'border-white/60 bg-white/65 text-slate-900 hover:bg-white/80'
+                            }`}
                           >
-                            {slot.label}
-                          </button>
-                        </div>
-                      );
-                    })}
+                            <span
+                              aria-hidden="true"
+                              style={{ backgroundColor: subjectColor }}
+                              className="w-1 self-stretch rounded-full opacity-85"
+                            />
+                            <input
+                              type="checkbox"
+                              checked={isDone}
+                              disabled={!pid}
+                              style={{ accentColor: subjectColor }}
+                              onChange={async () => {
+                                if (!pid) return;
+                                await updatePlanStatus(
+                                  pid,
+                                  slot.course_id,
+                                  isDone ? 'todo' : 'graded',
+                                );
+                                showToast(
+                                  isDone ? `已取消 ${pid} 打卡` : `✅ 已打卡完成 ${pid}`,
+                                  'success',
+                                );
+                              }}
+                              className="h-3.5 w-3.5 shrink-0 cursor-pointer rounded border-slate-300"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (pid) jumpToPlan(slot.course_id, pid);
+                                else showToast('请先导入对应学科课程包', 'error');
+                              }}
+                              className="min-w-0 flex-1 truncate text-left font-medium hover:text-[#1E6B7B]"
+                            >
+                              {slot.label}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
         </section>
       )}
 
-      {/* 三、章节目录：双列卡片 + 深色墨水质感 TideProgress */}
-      <section className="rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(15,23,42,0.04)] sm:p-6">
-        <div className="mb-4 flex items-center justify-between">
-          <h3 className="text-sm font-bold text-slate-900">章节目录与掌握进度</h3>
-          <span className="inline-flex items-center gap-1 text-xs text-slate-500 tabular-nums">
-            <Clock className="h-3.5 w-3.5" /> 共 {chapters.length} 章
-          </span>
-        </div>
+      {/* 四、章节目录：高透白液态玻璃容器 + 双列卡片 + 深松石青 TideProgress */}
+      <section className="liquid-glass relative overflow-hidden rounded-2xl bg-white/52 p-5 sm:p-6">
+        <div className="relative z-10">
+          <div className="mb-4 flex items-center justify-between">
+            <h3 className="text-sm font-bold text-slate-900">章节目录与掌握进度</h3>
+            <span className="inline-flex items-center gap-1 text-xs text-slate-600 tabular-nums">
+              <Clock className="h-3.5 w-3.5 text-[#1E6B7B]" /> 共 {chapters.length} 章
+            </span>
+          </div>
 
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          {chapters.map((ch) => {
-            const chQs = questions.filter((q) => q.chapter_no === ch.chapter_no);
-            const chMastered = chQs.filter(
-              (q) => latestMap.get(q.id)?.result === 'correct',
-            ).length;
-            const chIssue = chQs.filter((q) => {
-              const r = latestMap.get(q.id)?.result;
-              return r && r !== 'correct';
-            }).length;
-            const pct = chQs.length > 0 ? Math.round((chMastered / chQs.length) * 100) : 0;
-            const summaryText = ch.key_points_summary || ch.subtitle;
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {chapters.map((ch) => {
+              const chQs = questions.filter((q) => q.chapter_no === ch.chapter_no);
+              const chMastered = chQs.filter(
+                (q) => latestMap.get(q.id)?.result === 'correct',
+              ).length;
+              const chIssue = chQs.filter((q) => {
+                const r = latestMap.get(q.id)?.result;
+                return r && r !== 'correct';
+              }).length;
+              const pct = chQs.length > 0 ? Math.round((chMastered / chQs.length) * 100) : 0;
+              const summaryText = ch.key_points_summary || ch.subtitle;
 
-            return (
-              <div
-                key={ch.key}
-                className="flex items-center gap-3.5 rounded-2xl border border-slate-200/80 bg-slate-50/55 p-3.5 transition hover:border-slate-300/80 hover:bg-slate-50"
-              >
-                <TideProgress
-                  value={pct}
-                  size={58}
-                  color={courseTheme.tideInk}
-                  label={`第 ${ch.chapter_no} 章掌握进度 ${pct}%`}
-                />
+              return (
+                <div
+                  key={ch.key}
+                  className="flex items-center gap-3.5 rounded-2xl border border-white/50 bg-white/45 p-3.5 transition hover:bg-white/60"
+                >
+                  <TideProgress
+                    value={pct}
+                    size={58}
+                    color={TIDE_LAKE_COLOR}
+                    label={`第 ${ch.chapter_no} 章掌握进度 ${pct}%`}
+                  />
 
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-semibold text-slate-900">
-                    第 {ch.chapter_no} 章 · {ch.title}
-                  </div>
-                  {summaryText && (
-                    <div className="mt-0.5 line-clamp-1 text-xs text-slate-500">
-                      {summaryText}
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-semibold text-slate-900">
+                      第 {ch.chapter_no} 章 · {ch.title}
                     </div>
-                  )}
-                  <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-                    <span className="font-medium text-slate-600 tabular-nums">
-                      已掌握 {chMastered} / {chQs.length} 题
-                    </span>
-                    {chIssue > 0 && (
-                      <span className="rounded-full border border-rose-200/70 bg-rose-50/90 px-2 py-0.5 text-[11px] font-medium text-rose-700 tabular-nums">
-                        错题 {chIssue}
-                      </span>
+                    {summaryText && (
+                      <div className="mt-0.5 line-clamp-1 text-xs text-slate-600">
+                        {summaryText}
+                      </div>
                     )}
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                      <span className="font-medium text-slate-700 tabular-nums">
+                        已掌握 {chMastered} / {chQs.length} 题
+                      </span>
+                      {chIssue > 0 && (
+                        <span className="rounded-full border border-rose-200/80 bg-rose-50/90 px-2 py-0.5 text-[11px] font-medium text-rose-700 tabular-nums">
+                          错题 {chIssue}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       </section>
 
