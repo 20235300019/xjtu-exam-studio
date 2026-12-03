@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
 
 export type WeekStartDay = 'mon' | 'sun';
@@ -91,8 +90,6 @@ export function WeekRangeInput({
 }: WeekRangeInputProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const popoverRef = useRef<HTMLDivElement | null>(null);
-  const [popoverPos, setPopoverPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
 
   const normalizedAnchorStart = useMemo(
     () => getWeekStartDate(anchorWeekStart, weekStartsOn),
@@ -111,49 +108,30 @@ export function WeekRangeInput({
     return new Date(mid.getFullYear(), mid.getMonth(), 1);
   });
 
-  const updatePopoverPos = useCallback(() => {
-    const el = rootRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const width = Math.min(308, window.innerWidth - 16);
-    const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8));
-    setPopoverPos({ top: rect.bottom + 8, left });
-  }, []);
-
   useEffect(() => {
     if (!open) return;
     const mid = addDays(selectedStart, 3);
     setViewMonth(new Date(mid.getFullYear(), mid.getMonth(), 1));
-    updatePopoverPos();
-  }, [open, selectedStart, updatePopoverPos]);
+  }, [open, selectedStart]);
 
-  // 点击外部、按 Esc 或窗口滚动/缩放时更新或关闭浮层
+  // 点击外部或按 Esc 关闭浮层
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (e: PointerEvent) => {
-      const target = e.target as Node;
-      if (
-        rootRef.current &&
-        !rootRef.current.contains(target) &&
-        (!popoverRef.current || !popoverRef.current.contains(target))
-      ) {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
         setOpen(false);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
     };
-    window.addEventListener('resize', updatePopoverPos);
-    window.addEventListener('scroll', updatePopoverPos, true);
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
     return () => {
-      window.removeEventListener('resize', updatePopoverPos);
-      window.removeEventListener('scroll', updatePopoverPos, true);
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, updatePopoverPos]);
+  }, [open]);
 
   const calendarRows = useMemo(() => {
     const firstOfMonth = new Date(viewMonth.getFullYear(), viewMonth.getMonth(), 1);
@@ -191,13 +169,13 @@ export function WeekRangeInput({
 
   return (
     <div ref={rootRef} className={`relative inline-flex items-center ${className}`}>
-      <div className="inline-flex items-center rounded-xl border border-white/60 bg-white/75 p-0.5 shadow-2xs backdrop-blur-md">
+      <div className="inline-flex items-center rounded-xl border border-slate-200/90 bg-white p-0.5 shadow-2xs">
         <button
           type="button"
           disabled={!canPrevWeek}
           onClick={() => canPrevWeek && onChange(week - 1)}
           aria-label="上一周"
-          className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-600 transition hover:bg-white/80 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-35"
+          className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-35"
         >
           <ChevronLeft className="h-3.5 w-3.5" />
         </button>
@@ -207,9 +185,9 @@ export function WeekRangeInput({
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
           aria-haspopup="dialog"
-          className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-slate-800 tabular-nums transition hover:bg-white/80 hover:text-slate-950"
+          className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-slate-700 tabular-nums transition hover:bg-slate-100/80 hover:text-slate-900"
         >
-          <CalendarDays className="h-3.5 w-3.5 text-[#1E6B7B]" />
+          <CalendarDays className="h-3.5 w-3.5 text-blue-600" />
           <span>
             第 {week} 周 · {formatMonthDay(selectedStart)} – {formatMonthDay(selectedEnd)}
           </span>
@@ -220,22 +198,18 @@ export function WeekRangeInput({
           disabled={!canNextWeek}
           onClick={() => canNextWeek && onChange(week + 1)}
           aria-label="下一周"
-          className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-600 transition hover:bg-white/80 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-35"
+          className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-35"
         >
           <ChevronRight className="h-3.5 w-3.5" />
         </button>
       </div>
 
-      {open &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            ref={popoverRef}
-            role="dialog"
-            aria-label="选择排班周次"
-            style={{ top: popoverPos.top, left: popoverPos.left }}
-            className="fixed z-50 w-[308px] max-w-[calc(100vw-1rem)] rounded-2xl border border-white/60 bg-white/92 p-3 shadow-xl shadow-slate-900/15 backdrop-blur-2xl"
-          >
+      {open && (
+        <div
+          role="dialog"
+          aria-label="选择排班周次"
+          className="absolute top-full left-0 z-30 mt-2 w-[308px] max-w-[calc(100vw-2rem)] rounded-2xl border border-slate-200/90 bg-white p-3 shadow-xl shadow-slate-900/10 sm:left-auto sm:right-0"
+        >
           {/* 月份切换头 */}
           <div className="mb-2.5 flex items-center justify-between px-1">
             <button
@@ -289,7 +263,7 @@ export function WeekRangeInput({
                   }}
                   className={`grid w-full grid-cols-[2.25rem_repeat(7,minmax(0,1fr))] items-center rounded-xl py-1 text-center transition ${
                     isSelectedRow
-                      ? 'bg-[#1E6B7B]/10 ring-1 ring-[#1E6B7B]/45'
+                      ? 'bg-blue-50 ring-1 ring-blue-300/80'
                       : row.inRange
                         ? 'hover:bg-slate-100/80'
                         : 'cursor-not-allowed opacity-40'
@@ -298,7 +272,7 @@ export function WeekRangeInput({
                   <span
                     className={`text-[10px] font-semibold tabular-nums ${
                       isSelectedRow
-                        ? 'text-[#15525F]'
+                        ? 'text-blue-700'
                         : row.inRange
                           ? 'text-slate-600'
                           : 'text-slate-400'
@@ -306,7 +280,7 @@ export function WeekRangeInput({
                   >
                     {row.weekNo >= 1 ? `W${row.weekNo}` : '—'}
                   </span>
-                    {row.days.map((d) => {
+                  {row.days.map((d) => {
                     const inMonth = d.getMonth() === viewMonth.getMonth();
                     const isToday = isSameDay(d, today);
                     return (
@@ -314,11 +288,11 @@ export function WeekRangeInput({
                         key={d.getTime()}
                         className={`mx-auto flex h-7 w-7 items-center justify-center rounded-full text-xs tabular-nums ${
                           isToday
-                            ? 'bg-[#1E6B7B] font-bold text-white shadow-2xs'
+                            ? 'bg-blue-600 font-bold text-white shadow-2xs'
                             : isSelectedRow
                               ? inMonth
-                                ? 'font-semibold text-[#15525F]'
-                                : 'font-medium text-[#1E6B7B]/80'
+                                ? 'font-semibold text-blue-800'
+                                : 'font-medium text-blue-500/80'
                               : inMonth
                                 ? 'font-medium text-slate-700'
                                 : 'text-slate-300'
@@ -332,9 +306,8 @@ export function WeekRangeInput({
               );
             })}
           </div>
-          </div>,
-          document.body,
-        )}
+        </div>
+      )}
     </div>
   );
 }

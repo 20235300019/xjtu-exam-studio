@@ -40,7 +40,7 @@ function hexToRgb(hex: string): [number, number, number] {
 export function TideProgress({
   value,
   size = 58,
-  color = '#1B6B73',
+  color = '#1B234E',
   label,
   className = '',
 }: TideProgressProps) {
@@ -127,10 +127,10 @@ export function TideProgress({
         ctx.closePath();
       };
 
-      // 2. 后层波浪（同色 18% 透明度）
+      // 2. 后层波浪（同色 16% 透明度）
       if (level > 0.001 && level < 0.999) {
         buildWavePath(ampBack, 2.1, st.phase * 0.78 + 1.85);
-        ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.18)`;
+        ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.16)`;
         ctx.fill();
       }
 

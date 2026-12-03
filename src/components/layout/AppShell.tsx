@@ -136,7 +136,7 @@ export function AppShell({ courses, children }: AppShellProps) {
 
       {/* 主体：PC/iPad 横屏侧边栏 + 主内容区 */}
       <div className="mx-auto flex w-full max-w-[1440px] flex-1">
-        <aside className="no-print relative z-20 hidden w-60 shrink-0 flex-col justify-between bg-white/80 px-3 py-5 shadow-[1px_0_12px_rgba(15,23,42,0.03)] backdrop-blur-xl lg:flex">
+        <aside className="no-print hidden w-60 shrink-0 flex-col justify-between bg-white/85 px-3 py-5 shadow-[1px_0_12px_rgba(15,23,42,0.03)] lg:flex">
           <nav className="space-y-1">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
