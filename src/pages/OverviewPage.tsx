@@ -20,9 +20,9 @@ import { TideProgress } from '@/components/ui/TideProgress';
 import {
   WeekRangeInput,
   addDays,
+  getShanghaiToday,
   getWeekStartDate,
   isSameDay,
-  stripTime,
 } from '@/components/ui/WeekRangeInput';
 import { useQuestionActions } from '@/hooks/useQuestionActions';
 import { DEMO_COURSE_PACK } from '@/services/demo-pack';
@@ -41,15 +41,17 @@ type ScheduleDay = z.infer<typeof ScheduleDaySchema>;
 
 interface CourseVisualTheme {
   heroGradient: string;
+  heroShadow: string;
+  heroBlobClass: string;
   tideInk: string;
   accentHex: string;
 }
 
 const LIQUID_GLASS_BASE =
-  'relative overflow-hidden rounded-2xl backdrop-blur-xl border border-white/25 shadow-[inset_0_1px_1px_rgba(255,255,255,0.45),0_12px_28px_-8px_rgba(15,23,42,0.28)] before:pointer-events-none before:absolute before:inset-0 before:bg-[radial-gradient(120%_80%_at_12%_0%,rgba(255,255,255,0.28)_0%,rgba(255,255,255,0.06)_38%,transparent_65%)]';
+  'relative overflow-hidden rounded-2xl backdrop-blur-2xl backdrop-saturate-150 border border-white/40 before:pointer-events-none before:absolute before:inset-0 before:bg-[image:radial-gradient(100%_65%_at_18%_0%,rgba(255,255,255,0.42)_0%,rgba(255,255,255,0.12)_32%,transparent_60%),linear-gradient(125deg,rgba(255,255,255,0.22)_0%,transparent_40%,rgba(255,255,255,0.08)_100%)]';
 
 const GLASS_ICON_BADGE =
-  'flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/20 bg-white/15 text-white/90 backdrop-blur-md';
+  'flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/25 bg-white/18 text-white/95 backdrop-blur-md';
 
 function getCourseVisualTheme(
   course: Pick<InstalledCourseRecord, 'id' | 'short_name' | 'name'> | null | undefined,
@@ -57,32 +59,48 @@ function getCourseVisualTheme(
   const key = `${course?.id ?? ''} ${course?.short_name ?? ''} ${course?.name ?? ''}`.toLowerCase();
   if (key.includes('chem') || key.includes('大化') || key.includes('化学')) {
     return {
-      heroGradient: 'bg-gradient-to-br from-[#07261E]/88 via-[#0C3D30]/84 to-[#115442]/82',
+      heroGradient: 'bg-gradient-to-br from-[#0B3B2E]/76 via-[#115743]/70 to-[#166E55]/66',
+      heroShadow:
+        'shadow-[inset_0_1.5px_1px_rgba(255,255,255,0.65),inset_0_-1.5px_2px_rgba(0,0,0,0.18),0_14px_30px_-10px_rgba(16,110,85,0.38)]',
+      heroBlobClass: 'bg-gradient-to-tr from-emerald-400/80 to-teal-300/75',
       tideInk: '#0F4638',
       accentHex: '#0F4638',
     };
   }
   if (key.includes('cs') || key.includes('大机基') || key.includes('机') || key.includes('c语言')) {
     return {
-      heroGradient: 'bg-gradient-to-br from-[#142536]/88 via-[#1C364D]/84 to-[#234B63]/82',
+      heroGradient: 'bg-gradient-to-br from-[#163147]/76 via-[#1F4563]/70 to-[#285B78]/66',
+      heroShadow:
+        'shadow-[inset_0_1.5px_1px_rgba(255,255,255,0.65),inset_0_-1.5px_2px_rgba(0,0,0,0.18),0_14px_30px_-10px_rgba(25,75,115,0.36)]',
+      heroBlobClass: 'bg-gradient-to-tr from-cyan-400/80 to-sky-400/75',
       tideInk: '#1E4054',
       accentHex: '#1E4054',
     };
   }
   if (key.includes('linalg') || key.includes('线代')) {
     return {
-      heroGradient: 'bg-gradient-to-br from-[#1E1533]/88 via-[#2E1F4F]/84 to-[#402669]/82',
+      heroGradient: 'bg-gradient-to-br from-[#271B45]/76 via-[#392666]/70 to-[#4E3185]/66',
+      heroShadow:
+        'shadow-[inset_0_1.5px_1px_rgba(255,255,255,0.65),inset_0_-1.5px_2px_rgba(0,0,0,0.18),0_14px_30px_-10px_rgba(78,49,133,0.36)]',
+      heroBlobClass: 'bg-gradient-to-tr from-violet-400/80 to-fuchsia-400/70',
       tideInk: '#352054',
       accentHex: '#352054',
     };
   }
   // 默认及高数 III（午夜靛玻璃）
   return {
-    heroGradient: 'bg-gradient-to-br from-[#0F172A]/88 via-[#19234D]/84 to-[#242263]/82',
+    heroGradient: 'bg-gradient-to-br from-[#14203E]/76 via-[#1E2E63]/70 to-[#2B2B78]/66',
+    heroShadow:
+      'shadow-[inset_0_1.5px_1px_rgba(255,255,255,0.65),inset_0_-1.5px_2px_rgba(0,0,0,0.18),0_14px_30px_-10px_rgba(36,48,118,0.38)]',
+    heroBlobClass: 'bg-gradient-to-tr from-blue-500/80 to-indigo-400/75',
     tideInk: '#1B234E',
     accentHex: '#1B234E',
   };
 }
+
+/** 学期单双周固定锚点：2026 年 11 月 30 日（周一）为第 12 周（W12）起始日 */
+const SCHEDULE_ANCHOR_WEEK = 12;
+const SCHEDULE_ANCHOR_MONDAY = new Date(2026, 10, 30);
 
 function getSlotSubjectColor(
   courseId: string,
@@ -97,21 +115,19 @@ function getSlotSubjectColor(
   return course?.color || '#2563EB';
 }
 
-/** 根据排班记录时间推算当前自然日历对应的周次 */
-function computeCalendarScheduleWeek(profile: ScheduleProfile | null | undefined): number {
-  if (!profile) return 1;
-  const baseWeek = profile.current_week || profile.start_week || 1;
-  if (!profile.updated_at) return baseWeek;
-  const baseDate = new Date(profile.updated_at);
-  if (Number.isNaN(baseDate.getTime())) return baseWeek;
-
-  const diffWeeks = Math.round(
-    (getWeekStartDate(new Date(), 'mon').getTime() -
-      getWeekStartDate(baseDate, 'mon').getTime()) /
+/** 根据固定周次锚点与东八区今日日期推算当前所在排班周次 */
+function computeCalendarScheduleWeek(
+  todayShanghai: Date,
+  profile: ScheduleProfile | null | undefined,
+): number {
+  const diffWeeks = Math.floor(
+    (getWeekStartDate(todayShanghai, 'mon').getTime() - SCHEDULE_ANCHOR_MONDAY.getTime()) /
       (7 * 86_400_000),
   );
-  const estimated = baseWeek + Math.max(0, diffWeeks);
-  return Math.min(profile.end_week || estimated, Math.max(profile.start_week || 1, estimated));
+  const rawWeek = SCHEDULE_ANCHOR_WEEK + diffWeeks;
+  const minW = profile?.start_week ?? 1;
+  const maxW = profile?.end_week ?? rawWeek;
+  return Math.min(maxW, Math.max(minW, rawWeek));
 }
 
 const WEEKDAY_TOKENS: Record<number, string[]> = {
@@ -303,7 +319,8 @@ export function OverviewPage() {
 
   const courseTheme = getCourseVisualTheme(activeCourse);
   const mascot = getCourseMascot(activeCourse);
-  const calendarWeek = computeCalendarScheduleWeek(scheduleProfile);
+  const todayDate = getShanghaiToday();
+  const calendarWeek = computeCalendarScheduleWeek(todayDate, scheduleProfile);
   const currentScheduleWeek = scheduleWeek ?? calendarWeek;
   const isOddWeek = currentScheduleWeek % 2 === 1;
   const activeScheduleDays = scheduleProfile
@@ -312,9 +329,10 @@ export function OverviewPage() {
       : scheduleProfile.even_days
     : [];
 
-  const todayDate = stripTime(new Date());
-  const currentWeekMonday = getWeekStartDate(todayDate, 'mon');
-  const selectedWeekMonday = addDays(currentWeekMonday, (currentScheduleWeek - calendarWeek) * 7);
+  const selectedWeekMonday = addDays(
+    SCHEDULE_ANCHOR_MONDAY,
+    (currentScheduleWeek - SCHEDULE_ANCHOR_WEEK) * 7,
+  );
   const selectedWeekMonth = addDays(selectedWeekMonday, 3).getMonth() + 1;
   const stripDates = WEEKDAY_STRIP_LABELS.map((label, idx) => {
     const date = addDays(selectedWeekMonday, idx);
@@ -339,10 +357,24 @@ export function OverviewPage() {
   return (
     <div className="space-y-6">
       {/* 一、顶部 Bento 布局：深色矿物系 · 液态玻璃 / 水珠通透质感 */}
-      <section className="grid grid-cols-1 gap-4 md:grid-cols-12">
+      <section className="relative isolate grid grid-cols-1 gap-4 md:grid-cols-12">
+        {/* 底层弥散彩色光斑：为 backdrop-blur 提供真实流动光影折射 */}
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute -top-4 left-4 -z-10 h-52 w-64 rounded-full opacity-45 blur-3xl ${courseTheme.heroBlobClass}`}
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-4 right-10 -z-10 h-44 w-64 rounded-full bg-gradient-to-tr from-sky-400/80 to-emerald-400/75 opacity-45 blur-3xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute right-6 -bottom-4 -z-10 h-44 w-64 rounded-full bg-gradient-to-tr from-rose-400/75 to-amber-400/80 opacity-45 blur-3xl"
+        />
+
         {/* 左上学科主卡（5 列） */}
         <div
-          className={`md:col-span-5 flex flex-col justify-between p-5 sm:p-6 ${LIQUID_GLASS_BASE} ${courseTheme.heroGradient}`}
+          className={`md:col-span-5 flex flex-col justify-between p-5 sm:p-6 ${LIQUID_GLASS_BASE} ${courseTheme.heroGradient} ${courseTheme.heroShadow}`}
         >
           <div className="relative z-10 flex h-full flex-col justify-between gap-5">
             <div>
@@ -421,22 +453,22 @@ export function OverviewPage() {
         <div className="md:col-span-7 grid grid-cols-2 gap-3.5">
           {/* 1. 题库覆盖进度（深海岩青玻璃） */}
           <div
-            className={`flex flex-col justify-between p-4 sm:p-5 ${LIQUID_GLASS_BASE} bg-gradient-to-br from-[#142538]/86 to-[#1F3C57]/80`}
+            className={`flex flex-col justify-between p-4 sm:p-5 ${LIQUID_GLASS_BASE} bg-gradient-to-br from-[#16314A]/76 to-[#234E73]/68 shadow-[inset_0_1.5px_1px_rgba(255,255,255,0.65),inset_0_-1.5px_2px_rgba(0,0,0,0.18),0_14px_30px_-10px_rgba(25,75,115,0.36)]`}
           >
             <div className="relative z-10">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-white/75">题库覆盖进度</span>
+                <span className="text-xs font-medium text-white/80">题库覆盖进度</span>
                 <span className={GLASS_ICON_BADGE}>
                   <BookOpen className="h-4 w-4" />
                 </span>
               </div>
               <div className="mt-2.5 text-3xl font-bold text-white tabular-nums">
                 {doneCount}{' '}
-                <span className="text-sm font-normal text-white/60">/ {questions.length}</span>
+                <span className="text-sm font-normal text-white/65">/ {questions.length}</span>
               </div>
             </div>
             <div className="relative z-10 mt-3.5">
-              <div className="h-1 w-full overflow-hidden rounded-full bg-white/18">
+              <div className="h-1 w-full overflow-hidden rounded-full bg-white/22">
                 <div
                   className="h-full rounded-full bg-sky-300/95 transition-all"
                   style={{ width: `${coveragePct}%` }}
@@ -447,11 +479,11 @@ export function OverviewPage() {
 
           {/* 2. 已掌握题数（深森墨绿玻璃） */}
           <div
-            className={`flex flex-col justify-between p-4 sm:p-5 ${LIQUID_GLASS_BASE} bg-gradient-to-br from-[#0A2B22]/86 to-[#144A3B]/80`}
+            className={`flex flex-col justify-between p-4 sm:p-5 ${LIQUID_GLASS_BASE} bg-gradient-to-br from-[#0D382C]/76 to-[#17614C]/68 shadow-[inset_0_1.5px_1px_rgba(255,255,255,0.65),inset_0_-1.5px_2px_rgba(0,0,0,0.18),0_14px_30px_-10px_rgba(16,110,85,0.38)]`}
           >
             <div className="relative z-10">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-white/75">已掌握题数</span>
+                <span className="text-xs font-medium text-white/80">已掌握题数</span>
                 <span className={GLASS_ICON_BADGE}>
                   <CheckCircle2 className="h-4 w-4" />
                 </span>
@@ -461,7 +493,7 @@ export function OverviewPage() {
               </div>
             </div>
             <div className="relative z-10 mt-3">
-              <span className="inline-flex items-center rounded-full border border-white/15 bg-white/14 px-2.5 py-0.5 text-[11px] font-medium text-emerald-100 tabular-nums">
+              <span className="inline-flex items-center rounded-full border border-white/20 bg-white/16 px-2.5 py-0.5 text-[11px] font-medium text-emerald-100 tabular-nums">
                 收藏好题：{favorites.length} 题
               </span>
             </div>
@@ -469,11 +501,11 @@ export function OverviewPage() {
 
           {/* 3. 待攻克错题（勃艮第酒红玻璃） */}
           <div
-            className={`flex flex-col justify-between p-4 sm:p-5 ${LIQUID_GLASS_BASE} bg-gradient-to-br from-[#33131D]/86 to-[#541F2E]/80`}
+            className={`flex flex-col justify-between p-4 sm:p-5 ${LIQUID_GLASS_BASE} bg-gradient-to-br from-[#421826]/76 to-[#6B273B]/68 shadow-[inset_0_1.5px_1px_rgba(255,255,255,0.65),inset_0_-1.5px_2px_rgba(0,0,0,0.18),0_14px_30px_-10px_rgba(140,35,60,0.34)]`}
           >
             <div className="relative z-10">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-white/75">待攻克错题</span>
+                <span className="text-xs font-medium text-white/80">待攻克错题</span>
                 <span className={GLASS_ICON_BADGE}>
                   <Target className="h-4 w-4" />
                 </span>
@@ -482,7 +514,7 @@ export function OverviewPage() {
                 {mistakeCount}
               </div>
             </div>
-            <div className="relative z-10 mt-3 text-xs text-rose-200/80 tabular-nums">
+            <div className="relative z-10 mt-3 text-xs text-rose-100/85 tabular-nums">
               累计作答：{attemptsDesc.length} 次
             </div>
           </div>
@@ -491,7 +523,7 @@ export function OverviewPage() {
           <button
             type="button"
             onClick={() => setShowDueDrawer((v) => !v)}
-            className={`flex flex-col justify-between p-4 text-left transition hover:brightness-110 active:scale-[0.99] sm:p-5 ${LIQUID_GLASS_BASE} bg-gradient-to-br from-[#302012]/86 to-[#52371B]/80`}
+            className={`flex flex-col justify-between p-4 text-left transition hover:brightness-110 active:scale-[0.99] sm:p-5 ${LIQUID_GLASS_BASE} bg-gradient-to-br from-[#3F2A16]/76 to-[#694622]/68 shadow-[inset_0_1.5px_1px_rgba(255,255,255,0.65),inset_0_-1.5px_2px_rgba(0,0,0,0.18),0_14px_30px_-10px_rgba(140,85,30,0.34)]`}
           >
             <div className="relative z-10 w-full">
               <div className="flex items-center justify-between gap-2">
@@ -574,8 +606,8 @@ export function OverviewPage() {
               week={currentScheduleWeek}
               minWeek={scheduleProfile.start_week}
               maxWeek={scheduleProfile.end_week}
-              anchorWeek={calendarWeek}
-              anchorWeekStart={currentWeekMonday}
+              anchorWeek={SCHEDULE_ANCHOR_WEEK}
+              anchorWeekStart={SCHEDULE_ANCHOR_MONDAY}
               weekStartsOn="mon"
               onChange={(w) => {
                 setScheduleWeek(w);

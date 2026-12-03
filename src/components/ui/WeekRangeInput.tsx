@@ -28,6 +28,23 @@ export function stripTime(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
+/** 获取当前东八区（Asia/Shanghai）的本地午夜 Date 对象，屏蔽设备/浏览器时区差异 */
+export function getShanghaiToday(): Date {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const y = Number(parts.find((p) => p.type === 'year')?.value);
+  const m = Number(parts.find((p) => p.type === 'month')?.value);
+  const d = Number(parts.find((p) => p.type === 'day')?.value);
+  if (Number.isFinite(y) && Number.isFinite(m) && Number.isFinite(d)) {
+    return new Date(y, m - 1, d);
+  }
+  return stripTime(new Date());
+}
+
 export function addDays(d: Date, days: number): Date {
   const next = new Date(d.getFullYear(), d.getMonth(), d.getDate());
   next.setDate(next.getDate() + days);
@@ -145,7 +162,7 @@ export function WeekRangeInput({
     return rows;
   }, [viewMonth, weekStartsOn, normalizedAnchorStart, anchorWeek, minWeek, maxWeek]);
 
-  const today = useMemo(() => stripTime(new Date()), []);
+  const today = useMemo(() => getShanghaiToday(), []);
   const headers = weekStartsOn === 'mon' ? WEEKDAY_HEADERS_MON : WEEKDAY_HEADERS_SUN;
   const canPrevWeek = week > minWeek;
   const canNextWeek = week < maxWeek;
