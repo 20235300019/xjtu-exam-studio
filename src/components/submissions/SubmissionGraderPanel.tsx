@@ -12,7 +12,11 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { EnergyTier } from '@/core/study-scheduler';
+import {
+  isHandwriteQuestion,
+  type EnergyTier,
+  type ExportScope,
+} from '@/core/study-scheduler';
 import { detectPlanFromFilename } from '@/core/plan-detector';
 import { MascotSticker } from '@/components/mascot/MascotSticker';
 import { getCourseMascot } from '@/components/mascot/mascot-config';
@@ -45,6 +49,7 @@ interface SubmissionGraderPanelProps {
   plan: StudyPlanRecord;
   questions: QuestionRecord[];
   energyTier?: EnergyTier;
+  exportScope?: ExportScope;
   planStatus?: PlanStatus;
 }
 
@@ -53,6 +58,7 @@ export function SubmissionGraderPanel({
   plan,
   questions,
   energyTier = 'standard',
+  exportScope = 'all',
   planStatus = 'todo',
 }: SubmissionGraderPanelProps) {
   const { showToast, jumpToPlan } = useAppStore();
@@ -93,7 +99,7 @@ export function SubmissionGraderPanel({
     [],
   );
 
-  // 切换卷子或「标准档/保底档」时，提前在内存中同步拼好当前试卷完整批改指令
+  // 切换卷子、「标准档/保底档」或导出范围时，提前在内存中同步拼好当前试卷完整批改指令
   const prebuiltPrompt = useMemo(
     () =>
       buildGeminiCollabGradingPrompt({
@@ -102,8 +108,9 @@ export function SubmissionGraderPanel({
         plan,
         questions,
         energyTier,
+        exportScope,
       }),
-    [course.id, course.name, plan, questions, energyTier],
+    [course.id, course.name, plan, questions, energyTier, exportScope],
   );
 
   const triggerSyncCopyFeedback = (
@@ -133,13 +140,16 @@ export function SubmissionGraderPanel({
       showToast('当前筛选下暂无题目，请先切回「标准档」再批改', 'error');
       return;
     }
+    const handwriteCount = questions.filter((q) => isHandwriteQuestion(q)).length;
     const copyRes = copyTextPreservingGesture(prebuiltPrompt);
     setPastePanelOpen(true);
     setPasteError('');
     openExternalGeminiUrl(appSettings.gemini_app_url);
     triggerSyncCopyFeedback(
       copyRes,
-      `已复制 ${questions.length} 题批改指令并打开 Gemini，切回后直接粘贴即可入库！`,
+      exportScope === 'handwrite_only' && handwriteCount > 0
+        ? `已复制批改指令（仅填空与大题 ${handwriteCount}/${questions.length} 题）并打开 Gemini，切回后直接粘贴即可入库！`
+        : `已复制 ${questions.length} 题批改指令并打开 Gemini，切回后直接粘贴即可入库！`,
     );
   };
 

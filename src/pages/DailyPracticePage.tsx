@@ -23,7 +23,9 @@ import {
   filterItemsByEnergyTier,
   mergeWeekdayWithDeferred,
   resolveTargetWeekendPlanId,
+  selectExportQuestionsWithOriginalIndex,
   type EnergyTier,
+  type ExportScope,
   type ScheduledQuestionEntry,
 } from '@/core';
 import { MascotSticker } from '@/components/mascot/MascotSticker';
@@ -39,7 +41,11 @@ import {
   PENDING_AI_ASK_EVENT,
   type PendingAiAskDraft,
 } from '@/services/gemini-collab';
-import { downloadStandaloneHtmlPaper, openOfflinePrintPaper } from '@/services/pdf-exporter';
+import {
+  downloadStandaloneHtmlPaper,
+  openOfflinePrintPaper,
+  type PrintablePaperOptions,
+} from '@/services/pdf-exporter';
 import {
   db,
   deferRemainingPlanTasks,
@@ -128,6 +134,7 @@ export function DailyPracticePage() {
   const [energyTier, setEnergyTier] = useState<EnergyTier>('standard');
   const [statusFilter, setStatusFilter] = useState<'all' | 'review' | 'unattempted'>('all');
   const [weekDrawerOpen, setWeekDrawerOpen] = useState(false);
+  const [exportScope, setExportScope] = useState<ExportScope>('handwrite_only');
   const [dismissedCheerPlanId, setDismissedCheerPlanId] = useState<string | null>(null);
   const [showExamPoolDrawer, setShowExamPoolDrawer] = useState(false);
 
@@ -423,28 +430,45 @@ export function DailyPracticePage() {
       showToast('当前档位筛选结果为空，请先切回「标准档」再导出', 'error');
       return;
     }
+    const selectedItems = selectExportQuestionsWithOriginalIndex(visibleList, exportScope);
+    if (selectedItems.length === 0) {
+      showToast('本套练习暂无填空或大题，可切换为「全部题目」导出', 'info');
+      return;
+    }
     const tierNote =
       energyTier === 'minimum'
         ? `【保底档核心筛选：共 ${visibleList.length}/${baseResolvedList.length} 题，约 ${estimatedMinutes} 分钟】`
         : '';
-    const opts = {
+    const exportMinutes =
+      exportScope === 'handwrite_only'
+        ? estimateItemsMinutes(selectedItems.map(({ entry }) => entry))
+        : estimatedMinutes;
+    const opts: PrintablePaperOptions = {
       course,
       paperId: activePlan.id,
       title: activePlan.title,
       chaptersCovered: activePlan.chapters_covered,
-      targetMinutes: estimatedMinutes,
+      targetMinutes: exportMinutes,
       notes: [tierNote, effectiveNotes].filter(Boolean).join(' '),
       mode,
+      exportScope,
+      totalCount: visibleList.length,
       blindHideMeta,
-      items: visibleList.map((r) => ({
-        question: r.question,
-        sectionTag: r.sectionTag,
-        extraNote: r.extraNote,
+      items: selectedItems.map(({ entry, originalIndexNo }) => ({
+        question: entry.question,
+        sectionTag: entry.sectionTag,
+        extraNote: entry.extraNote,
+        originalIndexNo,
       })),
     };
     if (asHtml) {
       downloadStandaloneHtmlPaper(opts);
-      showToast('已下载独立离线 HTML 练习卷', 'success');
+      showToast(
+        exportScope === 'handwrite_only'
+          ? `已下载仅含填空与大题的离线 HTML 练习卷（${selectedItems.length}/${visibleList.length} 题）`
+          : '已下载独立离线 HTML 练习卷',
+        'success',
+      );
     } else {
       openOfflinePrintPaper(opts);
     }
@@ -783,6 +807,34 @@ export function DailyPracticePage() {
               <EyeOff className="h-3.5 w-3.5" />
               {blindHideMeta ? '盲测隐藏考点：开' : '盲测隐藏考点：关'}
             </button>
+            <div
+              role="group"
+              aria-label="导出范围"
+              className="inline-flex items-center rounded-2xl bg-white/10 p-0.5 ring-1 ring-white/20"
+            >
+              <button
+                type="button"
+                onClick={() => setExportScope('handwrite_only')}
+                className={`rounded-[14px] px-2.5 py-1.5 text-xs font-semibold transition ${
+                  exportScope === 'handwrite_only'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-white/80 hover:text-white'
+                }`}
+              >
+                仅填空与大题
+              </button>
+              <button
+                type="button"
+                onClick={() => setExportScope('all')}
+                className={`rounded-[14px] px-2.5 py-1.5 text-xs font-semibold transition ${
+                  exportScope === 'all'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-white/80 hover:text-white'
+                }`}
+              >
+                全部题目
+              </button>
+            </div>
             <button
               type="button"
               onClick={() => handleExportPdf('pure')}
@@ -885,6 +937,7 @@ export function DailyPracticePage() {
           plan={activePlan}
           questions={visibleList.map((r) => r.question)}
           energyTier={energyTier}
+          exportScope={exportScope}
           planStatus={planStatus}
         />
       )}

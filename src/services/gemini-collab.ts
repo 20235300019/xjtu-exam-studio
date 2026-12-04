@@ -1,4 +1,4 @@
-import type { EnergyTier } from '@/core/study-scheduler';
+import { isHandwriteQuestion, type EnergyTier, type ExportScope } from '@/core/study-scheduler';
 import { computeWeekendRefresh } from '@/core/weekend-refresher';
 import {
   createUuid,
@@ -156,23 +156,42 @@ export function clearPendingAiAskDraft(): void {
   }
 }
 
-/** 预生成本机 Gemini App 协同批改完整指令文本（可在切换试卷/档位时同步在内存中拼装） */
+/** 预生成本机 Gemini App 协同批改完整指令文本（可在切换试卷/档位/导出范围时同步在内存中拼装） */
 export function buildGeminiCollabGradingPrompt(params: {
   courseId: string;
   courseName: string;
   plan: StudyPlanRecord;
   questions: QuestionRecord[];
   energyTier?: EnergyTier;
+  exportScope?: ExportScope;
 }): string {
-  const { courseId, courseName, plan, questions, energyTier = 'standard' } = params;
+  const {
+    courseId,
+    courseName,
+    plan,
+    questions,
+    energyTier = 'standard',
+    exportScope = 'all',
+  } = params;
   const tierLabel = energyTier === 'minimum' ? '保底档核心筛选' : '标准档全量';
+  const isHandwriteOnly = exportScope === 'handwrite_only';
+  const handwriteCount = isHandwriteOnly
+    ? questions.filter((q) => isHandwriteQuestion(q)).length
+    : questions.length;
+  const scopeLabel = isHandwriteOnly
+    ? `仅含填空与大题导出（手写 ${handwriteCount} 题 / 原卷共 ${questions.length} 题）`
+    : '全部题目';
 
   const qListText =
     questions.length > 0
       ? questions
-          .map((q, idx) =>
-            [
-              `【第 ${idx + 1} 题 | question_id: ${q.id} | 题型: ${q.q_type} | 考点: ${q.knowledge_point}】`,
+          .map((q, idx) => {
+            const omittedNote =
+              isHandwriteOnly && !isHandwriteQuestion(q)
+                ? ' | 未导出至手写卷·勿判漏做'
+                : '';
+            return [
+              `【第 ${idx + 1} 题 | question_id: ${q.id} | 题型: ${q.q_type} | 考点: ${q.knowledge_point}${omittedNote}】`,
               `题干：${q.stem}`,
               Array.isArray(q.options) && q.options.length > 0
                 ? `选项：${q.options.join(' / ')}`
@@ -181,8 +200,8 @@ export function buildGeminiCollabGradingPrompt(params: {
               q.analysis ? `参考解析：${q.analysis}` : '',
             ]
               .filter(Boolean)
-              .join('\n'),
-          )
+              .join('\n');
+          })
           .join('\n\n---\n\n')
       : '（当前筛选下暂无题目，请先在应用内切回「标准档」后重新复制指令）';
 
@@ -192,8 +211,11 @@ export function buildGeminiCollabGradingPrompt(params: {
     '',
     '【当前试卷信息】',
     `- 学科：${courseName}（course_id: ${courseId}）`,
-    `- 卷子 / 任务 ID：${plan.id}（${plan.title} · ${tierLabel} · 共 ${questions.length} 题）`,
+    `- 卷子 / 任务 ID：${plan.id}（${plan.title} · ${tierLabel} · ${scopeLabel}）`,
     plan.chapters_covered ? `- 涵盖章节：${plan.chapters_covered}` : '',
+    isHandwriteOnly
+      ? '- ⚠️ 仅批改卷面出现题号提醒：本次导出卷为「仅含填空与大题」模式（选择、多选、判断题未印在纸面/PDF上）。请仅批改手写卷面上实际出现的对应题号并严格按原题目 question_id 输出 JSON；切勿将未导出的选择/判断题误判为漏做（无需输出到 records 中）。'
+      : '',
     '',
     '【四档批改评级标准（result 字段严格四选一）】',
     '- "correct"（已掌握，score_ratio 建议 1.0）：最终结论正确，且核心推导步骤无实质性错误；',

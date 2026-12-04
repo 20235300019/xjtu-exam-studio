@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { selectExportQuestionsWithOriginalIndex } from '@/core';
 import { DEMO_COURSE_PACK } from '@/services/demo-pack';
 import {
   buildGeminiCollabGradingPrompt,
@@ -9,6 +10,10 @@ import {
   parseQaArchiveText,
   resolveAiAskPrompt,
 } from '@/services/gemini-collab';
+import {
+  buildPaperFileName,
+  buildPrintablePaperContentHtml,
+} from '@/services/pdf-exporter';
 import { DEFAULT_APP_SETTINGS, type QuestionRecord, type StudyPlanRecord } from '@/types';
 
 describe('本机 Gemini App 协同批改辅助模块单测', () => {
@@ -182,5 +187,62 @@ pitfall_tag: 无
     expect(fallbackParsed.questionId).toBe('DEMO-C1-02');
     expect(fallbackParsed.question).toBe('怎么积分？');
     expect(fallbackParsed.answer).toBe(plainReply);
+  });
+
+  it('仅导出填空与大题时排除选择/多选/判断题，并严格保留原题号、ID 与提示词防错位提示', () => {
+    const allDemoQs: QuestionRecord[] = DEMO_COURSE_PACK.questions.map((q) => ({
+      ...q,
+      course_id: 'demo-math',
+    }));
+    const multiChoiceSample: QuestionRecord = {
+      ...allDemoQs[0],
+      id: 'DEMO-MC-99',
+      q_type: 'multi_choice',
+    };
+    const mixedItems = [allDemoQs[0], allDemoQs[1], multiChoiceSample, ...allDemoQs.slice(2)].map(
+      (q) => ({ question: q }),
+    );
+
+    // 原始 6 题中，第 1(choice)、2(tf)、3(multi_choice) 应排除，仅留第 4(fill)、5(calc)、6(proof)
+    const handwriteSelected = selectExportQuestionsWithOriginalIndex(mixedItems, 'handwrite_only');
+    expect(handwriteSelected).toHaveLength(3);
+    expect(handwriteSelected.map((x) => x.originalIndexNo)).toEqual([4, 5, 6]);
+    expect(handwriteSelected.map((x) => x.entry.question.q_type)).toEqual([
+      'fill',
+      'calc',
+      'proof',
+    ]);
+
+    const printOpts = {
+      paperId: 'DEMO-W1-D1',
+      title: '演示测试卷',
+      mode: 'pure' as const,
+      exportScope: 'handwrite_only' as const,
+      totalCount: mixedItems.length,
+      items: handwriteSelected.map(({ entry, originalIndexNo }) => ({
+        question: entry.question,
+        originalIndexNo,
+      })),
+    };
+
+    const html = buildPrintablePaperContentHtml(printOpts);
+    expect(html).toContain('仅含填空与大题（共 3 题 / 原卷共 6 题）');
+    expect(html).toContain('第 4 题');
+    expect(html).toContain('第 5 题');
+    expect(html).toContain('第 6 题');
+    expect(html).not.toContain('第 1 题');
+    expect(html).toContain(handwriteSelected[0].entry.question.id);
+    expect(buildPaperFileName(printOpts)).toContain('_仅填空与大题');
+
+    const handwritePrompt = buildGeminiCollabGradingPrompt({
+      courseId: 'demo-math',
+      courseName: '高等数学（演示）',
+      plan,
+      questions: mixedItems.map((m) => m.question),
+      exportScope: 'handwrite_only',
+    });
+    expect(handwritePrompt).toContain('仅含填空与大题导出（手写 3 题 / 原卷共 6 题）');
+    expect(handwritePrompt).toContain('仅批改手写卷面上实际出现的对应题号');
+    expect(handwritePrompt).toContain('未导出至手写卷·勿判漏做');
   });
 });

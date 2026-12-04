@@ -10,6 +10,25 @@ import type {
 } from '@/types';
 
 export type EnergyTier = 'standard' | 'minimum';
+export type ExportScope = 'handwrite_only' | 'all';
+
+/** 客观测验题型枚举（仅导出填空与大题时排除） */
+export const OBJECTIVE_QUESTION_TYPES = new Set<string>(['tf', 'choice', 'multi_choice']);
+
+/** 判断题目是否属于非客观测验题型（填空、计算、证明、简答等手写题） */
+export function isHandwriteQuestion(question: Pick<QuestionRecord, 'q_type'>): boolean {
+  return !OBJECTIVE_QUESTION_TYPES.has(question.q_type);
+}
+
+/** 按导出范围过滤题目并保留每道题在原套卷中的 1-based 原始题号 */
+export function selectExportQuestionsWithOriginalIndex<T extends { question: QuestionRecord }>(
+  items: T[],
+  scope: ExportScope,
+): Array<{ entry: T; originalIndexNo: number }> {
+  const indexed = items.map((entry, idx) => ({ entry, originalIndexNo: idx + 1 }));
+  if (scope === 'all') return indexed;
+  return indexed.filter(({ entry }) => isHandwriteQuestion(entry.question));
+}
 
 export interface ScheduledQuestionEntry {
   question: QuestionRecord;

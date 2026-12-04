@@ -1,4 +1,5 @@
 import katexCssText from 'katex/dist/katex.min.css?raw';
+import type { ExportScope } from '@/core/study-scheduler';
 import { renderRichTextToHtml } from '@/core/rich-text';
 import { useAppStore } from '@/stores/useAppStore';
 import type { InstalledCourseRecord, QuestionRecord, SectionTag } from '@/types';
@@ -31,6 +32,8 @@ export interface PrintableQuestionItem {
   question: QuestionRecord;
   sectionTag?: SectionTag;
   extraNote?: string;
+  /** 原套卷中的 1-based 原始序号（过滤客观题后仍严格保留原题号，防止批改入库错位） */
+  originalIndexNo?: number;
 }
 
 export interface PrintablePaperOptions {
@@ -42,6 +45,8 @@ export interface PrintablePaperOptions {
   targetMinutes?: number;
   notes?: string;
   mode: 'pure' | 'solution';
+  exportScope?: ExportScope;
+  totalCount?: number;
   blindHideMeta?: boolean;
   pitfallSummary?: Array<{ category: string; tags: Array<{ tag: string; count: number }> }>;
   items: PrintableQuestionItem[];
@@ -54,7 +59,8 @@ export function buildPaperFileName(opts: PrintablePaperOptions): string {
     .replace(/\s+/g, '_')
     .slice(0, 48);
   const suffix = opts.mode === 'solution' ? '含解析卷' : '纯净练习卷';
-  return `${opts.paperId}_${safeTitle}_${suffix}`;
+  const scopeSuffix = opts.exportScope === 'handwrite_only' ? '_仅填空与大题' : '';
+  return `${opts.paperId}_${safeTitle}_${suffix}${scopeSuffix}`;
 }
 
 /**
@@ -108,7 +114,9 @@ export function buildPrintablePaperContentHtml(opts: PrintablePaperOptions): str
       bodyHtml += `<div class="section-title">${escapeHtml(SECTION_LABELS[sec] || sec)}（共 ${list.length} 题）</div>`;
     }
 
-    for (const { question: q, extraNote } of list) {
+    for (const { question: q, extraNote, originalIndexNo } of list) {
+      const displayNo = originalIndexNo ?? globalIdx;
+      globalIdx++;
       const hideMeta = Boolean(blindHideMeta);
       const optsArr = Array.isArray(q.options) ? q.options : [];
       let workspaceHtml = '';
@@ -125,7 +133,7 @@ export function buildPrintablePaperContentHtml(opts: PrintablePaperOptions): str
       bodyHtml += `
         <div class="q-item">
           <div class="q-head">
-            <span class="q-num">第 ${globalIdx++} 题</span>
+            <span class="q-num">第 ${displayNo} 题</span>
             <span class="tag tag-type">${escapeHtml(TYPE_LABELS[q.q_type] || q.q_type)}</span>
             ${!hideMeta && q.source_detail ? `<span class="tag tag-src">${escapeHtml(q.source_detail)}</span>` : ''}
             ${
@@ -176,7 +184,11 @@ export function buildPrintablePaperContentHtml(opts: PrintablePaperOptions): str
       <div class="paper-meta">
         <span>编号：<strong>${escapeHtml(opts.paperId)}</strong></span>
         ${opts.chaptersCovered ? `<span>范围：${escapeHtml(opts.chaptersCovered)}</span>` : ''}
-        <span>题量：<strong>${opts.items.length} 题</strong></span>
+        ${
+          opts.exportScope === 'handwrite_only'
+            ? `<span>导出范围：<strong>仅含填空与大题（共 ${opts.items.length} 题 / 原卷共 ${opts.totalCount ?? opts.items.length} 题）</strong></span>`
+            : `<span>题量：<strong>${opts.items.length} 题</strong></span>`
+        }
         ${opts.targetMinutes ? `<span>建议耗时：${opts.targetMinutes} 分钟</span>` : ''}
         <span>日期 / 得分：________________</span>
       </div>
