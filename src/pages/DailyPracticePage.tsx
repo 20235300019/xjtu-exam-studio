@@ -555,7 +555,7 @@ export function DailyPracticePage() {
 
   return (
     <div className="space-y-5">
-      {/* iPad 内存回收重载后的「待归档 Gemini 追问」轻量恢复条 */}
+      {/* iPad 内存回收重载后的「待归档 AI 追问」轻量恢复条 */}
       {pendingAiDraft && (
         <div className="no-print flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-indigo-200 bg-indigo-50/90 px-4 py-2.5 text-xs text-indigo-950 shadow-[0_2px_10px_rgba(79,70,229,0.08)]">
           <span className="font-medium">
@@ -563,7 +563,7 @@ export function DailyPracticePage() {
             <strong className="font-mono text-indigo-800">
               [{pendingAiDraft.questionId || pendingAiDraft.questionTitle}]
             </strong>{' '}
-            的 Gemini 追问待归档
+            的 AI 追问待归档
           </span>
           <div className="flex shrink-0 items-center gap-2">
             <button

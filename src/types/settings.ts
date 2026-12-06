@@ -1,5 +1,11 @@
+export type AiLaunchMode = 'web' | 'ios_shortcut' | 'native_scheme';
+
 export interface AppSettings {
   gemini_app_url: string;
+  ai_launch_mode: AiLaunchMode;
+  ai_target_label: string;
+  ai_shortcut_name: string;
+  ai_native_uri: string;
   materials_proxy_url: string;
   webdav_url: string;
   webdav_username: string;
@@ -12,6 +18,10 @@ export interface AppSettings {
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   gemini_app_url: 'https://gemini.google.com/app',
+  ai_launch_mode: 'web',
+  ai_target_label: 'Gemini',
+  ai_shortcut_name: '',
+  ai_native_uri: '',
   materials_proxy_url: '',
   webdav_url: 'https://dav.jianguoyun.com/dav/',
   webdav_username: '',

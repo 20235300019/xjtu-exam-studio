@@ -18,6 +18,13 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
+import {
+  AI_NATIVE_PRESETS,
+  AI_WEB_PRESETS,
+  buildShortcutUrl,
+  launchAiTarget,
+  resolveAiLaunchTarget,
+} from '@/services/ai-launcher';
 import { exportPersonalBackupToBlob, importBackupFromFile } from '@/services/backup-io';
 import { DEMO_COURSE_PACK } from '@/services/demo-pack';
 import {
@@ -225,9 +232,10 @@ export function LibrarySettingsPage() {
   const handleBatchJsonGrading = async () => {
     try {
       if (hasQaArchiveBlock(batchJsonText)) {
+        const aiTarget = resolveAiLaunchTarget(settings);
         const qaRes = await archiveQaFromText(batchJsonText, {
           courseId: activeCourseId || 'general',
-          modelLabel: 'Gemini App 协同',
+          modelLabel: `${aiTarget.label} 协同`,
           syncPitfallTag: true,
         });
         setBatchJsonText('');
@@ -493,32 +501,186 @@ export function LibrarySettingsPage() {
         <div>
           <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
             <HardDrive className="h-4 w-4 text-blue-600" />
-            Gemini 协同跳转、双学辅代理与坚果云 WebDAV 云同步（全部仅存本机）
+            AI 助教跳转、双学辅代理与坚果云 WebDAV 云同步（全部仅存本机）
           </h3>
           <p className="mt-1 text-xs text-slate-500">
             所有本机配置与同步账号仅保存在当前设备 IndexedDB。iPad 与电脑配置同一套坚果云 WebDAV 账号即可一键互通进度！
           </p>
         </div>
 
-        {/* 本机 Gemini App 协同设置 */}
-        <div className="grid grid-cols-1 gap-3.5 rounded-xl border border-slate-100 bg-slate-50/70 p-4 sm:grid-cols-2">
-          <div className="col-span-full text-xs font-bold text-slate-700">✨ AI 助教设置</div>
-          <label className="col-span-full space-y-1 text-xs font-medium text-slate-700">
-            <span>Gemini App 跳转地址（选填）</span>
+        {/* 开放式 AI 助教跳转目标设置（网页 / iOS 快捷指令 / 安卓与鸿蒙原生 App） */}
+        <div className="space-y-3.5 rounded-xl border border-slate-100 bg-slate-50/70 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-bold text-slate-700">✨ AI 助教跳转目标设置（不强绑 API Key）</div>
+            <button
+              type="button"
+              onClick={() => {
+                const res = launchAiTarget(settings, {
+                  onFallbackHint: (msg) => showToast(msg, 'info'),
+                });
+                if (res.launched) {
+                  showToast(`正在测试跳转至「${res.target.label}」...`, 'info');
+                }
+              }}
+              className="rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-50"
+            >
+              测试当前跳转
+            </button>
+          </div>
+
+          {/* 三态跳转模式选择器 */}
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                { id: 'web', label: '🌐 网页 URL' },
+                { id: 'ios_shortcut', label: '⚡ iOS / iPadOS 快捷指令' },
+                { id: 'native_scheme', label: '📱 安卓 / 鸿蒙 App 唤起' },
+              ] as const
+            ).map((item) => {
+              const active = settings.ai_launch_mode === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() =>
+                    setSettings((prev) => ({
+                      ...prev,
+                      ai_launch_mode: item.id,
+                      ai_target_label:
+                        prev.ai_target_label ||
+                        (item.id === 'ios_shortcut' ? '快捷指令' : 'Gemini'),
+                    }))
+                  }
+                  className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                    active
+                      ? 'border-blue-600 bg-blue-600 text-white shadow-2xs'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* 按钮显示名称 */}
+          <label className="block space-y-1 text-xs font-medium text-slate-700">
+            <span>AI 按钮显示名称（将同步显示在交卷批改、划词追问与目录校准入口）</span>
             <input
               type="text"
-              value={settings.gemini_app_url}
-              onChange={(e) => setSettings({ ...settings, gemini_app_url: e.target.value })}
-              placeholder="https://gemini.google.com/app"
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+              value={settings.ai_target_label}
+              onChange={(e) => setSettings({ ...settings, ai_target_label: e.target.value })}
+              placeholder="例如：Gemini / DeepSeek / ChatGPT / Kimi / 豆包"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs sm:max-w-sm"
             />
-            <p className="text-[11px] font-normal leading-relaxed text-slate-500">
-              默认通过网页链接唤起 Gemini；若 iPad 独立 PWA 模式下无法直接跳原生 App，可在 iPad 快捷指令新建“打开 Gemini”，将此处改为{' '}
-              <code className="rounded bg-slate-200/70 px-1 py-0.5 font-mono text-[10px] text-slate-700">
-                shortcuts://run-shortcut?name=你的指令名
-              </code>
-            </p>
           </label>
+
+          {/* 模式 1：网页 URL */}
+          {settings.ai_launch_mode === 'web' && (
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-medium text-slate-500">常用网页快捷预设：</span>
+                {AI_WEB_PRESETS.map((preset) => {
+                  const isSelected = settings.gemini_app_url.trim() === preset.url;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() =>
+                        setSettings((prev) => ({
+                          ...prev,
+                          gemini_app_url: preset.url,
+                          ai_target_label: preset.label,
+                        }))
+                      }
+                      className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                        isSelected
+                          ? 'border-blue-500 bg-blue-50 text-blue-700'
+                          : 'border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-700'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <label className="block space-y-1 text-xs font-medium text-slate-700">
+                <span>自定义网页跳转地址（https://...）</span>
+                <input
+                  type="text"
+                  value={settings.gemini_app_url}
+                  onChange={(e) => setSettings({ ...settings, gemini_app_url: e.target.value })}
+                  placeholder="https://gemini.google.com/app"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+                />
+              </label>
+            </div>
+          )}
+
+          {/* 模式 2：iOS / iPadOS 快捷指令 */}
+          {settings.ai_launch_mode === 'ios_shortcut' && (
+            <div className="space-y-2">
+              <label className="block space-y-1 text-xs font-medium text-slate-700">
+                <span>iOS / iPadOS 快捷指令名称</span>
+                <input
+                  type="text"
+                  value={settings.ai_shortcut_name}
+                  onChange={(e) => setSettings({ ...settings, ai_shortcut_name: e.target.value })}
+                  placeholder="例如：打开 Gemini（或你的快捷指令完整名称）"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+                />
+              </label>
+              <div className="rounded-lg border border-slate-200/80 bg-white px-3 py-2 font-mono text-[11px] text-slate-600">
+                拼接协议预览：{buildShortcutUrl(settings.ai_shortcut_name) || 'shortcuts://run-shortcut?name=你的指令名'}
+              </div>
+              <p className="text-[11px] leading-relaxed text-slate-500">
+                在 iPad「快捷指令」App 新建指令（如“打开 App → Gemini / 豆包 / DeepSeek”），在此填入指令名称即可自动编码唤起。
+              </p>
+            </div>
+          )}
+
+          {/* 模式 3：安卓 / 鸿蒙本机 App 唤起 */}
+          {settings.ai_launch_mode === 'native_scheme' && (
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-medium text-slate-500">参考模板：</span>
+                {AI_NATIVE_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    title={preset.hint}
+                    onClick={() =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        ai_native_uri: preset.uri,
+                        ai_target_label: preset.label.replace(/\s*\(.*\)$/, ''),
+                      }))
+                    }
+                    className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                      settings.ai_native_uri.trim() === preset.uri
+                        ? 'border-blue-500 bg-blue-50 text-blue-700'
+                        : 'border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-700'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+              <label className="block space-y-1 text-xs font-medium text-slate-700">
+                <span>自定义 URL Scheme 或 Android Intent URI</span>
+                <input
+                  type="text"
+                  value={settings.ai_native_uri}
+                  onChange={(e) => setSettings({ ...settings, ai_native_uri: e.target.value })}
+                  placeholder="例如：deepseek:// 或 intent://...#Intent;scheme=https;package=...;end"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs"
+                />
+              </label>
+              <p className="text-[11px] leading-relaxed text-slate-500">
+                不同安卓 / 鸿蒙机型或浏览器对 Scheme / Intent 拦截策略不同；若唤起失败，系统会自动温和提示你手动切到目标 App 粘贴（剪贴板已保留完整提示词）。
+              </p>
+            </div>
+          )}
         </div>
 
         {/* 代理 + WebDAV 云同步配置 */}

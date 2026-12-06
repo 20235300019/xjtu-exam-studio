@@ -21,11 +21,12 @@ import { detectPlanFromFilename } from '@/core/plan-detector';
 import { MascotSticker } from '@/components/mascot/MascotSticker';
 import { getCourseMascot } from '@/components/mascot/mascot-config';
 import { CopyButton } from '@/components/ui/CopyButton';
+import { launchAiTarget, resolveAiLaunchTarget } from '@/services/ai-launcher';
 import {
   buildGeminiCollabGradingPrompt,
   copyTextPreservingGesture,
   importGeminiGradingJson,
-  openExternalGeminiUrl,
+  submitManualGradingRecords,
 } from '@/services/gemini-collab';
 import {
   createUuid,
@@ -37,12 +38,40 @@ import {
 import { useAppStore } from '@/stores/useAppStore';
 import {
   DEFAULT_APP_SETTINGS,
+  type AttemptResult,
   type InstalledCourseRecord,
   type PlanStatus,
   type QuestionRecord,
   type StudyPlanRecord,
   type SubmissionRecord,
 } from '@/types';
+
+const FOUR_TIER_BUTTONS: Array<{
+  result: AttemptResult;
+  label: string;
+  activeClass: string;
+}> = [
+  {
+    result: 'correct',
+    label: '已掌握',
+    activeClass: 'border-emerald-600 bg-emerald-600 text-white',
+  },
+  {
+    result: 'careless',
+    label: '粗心',
+    activeClass: 'border-amber-500 bg-amber-500 text-white',
+  },
+  {
+    result: 'partial',
+    label: '卡顿',
+    activeClass: 'border-orange-500 bg-orange-500 text-white',
+  },
+  {
+    result: 'wrong',
+    label: '不会',
+    activeClass: 'border-rose-600 bg-rose-600 text-white',
+  },
+];
 
 interface SubmissionGraderPanelProps {
   course: InstalledCourseRecord;
@@ -76,12 +105,17 @@ export function SubmissionGraderPanel({
   const [lastImportSummary, setLastImportSummary] = useState('');
   const [copyFallbackOpen, setCopyFallbackOpen] = useState(false);
   const [showAllCorrectCheer, setShowAllCorrectCheer] = useState(false);
+  const [manualPanelOpen, setManualPanelOpen] = useState(false);
+  const [manualRatings, setManualRatings] = useState<Record<string, AttemptResult>>({});
+  const [submittingManual, setSubmittingManual] = useState(false);
 
   useEffect(() => {
     setPastePanelOpen(false);
     setPasteText('');
     setPasteError('');
     setLastImportSummary('');
+    setManualPanelOpen(false);
+    setManualRatings({});
   }, [plan.id]);
 
   const appSettings = useLiveQuery(
@@ -89,6 +123,7 @@ export function SubmissionGraderPanel({
     [],
     DEFAULT_APP_SETTINGS,
   );
+  const aiTarget = useMemo(() => resolveAiLaunchTarget(appSettings), [appSettings]);
 
   const submissions = useLiveQuery(
     async () => {
@@ -134,8 +169,8 @@ export function SubmissionGraderPanel({
     setCopyFallbackOpen(true);
   };
 
-  /** 主按钮：同步复制预生成指令 + 自动展开粘贴入库面板 + 同步跳转 Gemini（全程无 await 防 Safari 拦截） */
-  const handleCopyAndJumpGemini = () => {
+  /** 主按钮：同步复制预生成指令 + 自动展开粘贴入库面板 + 同步跳转所选 AI（全程无 await 防 Safari 拦截） */
+  const handleCopyAndJumpAi = () => {
     if (questions.length === 0) {
       showToast('当前筛选下暂无题目，请先切回「标准档」再批改', 'error');
       return;
@@ -144,19 +179,21 @@ export function SubmissionGraderPanel({
     const copyRes = copyTextPreservingGesture(prebuiltPrompt);
     setPastePanelOpen(true);
     setPasteError('');
-    openExternalGeminiUrl(appSettings.gemini_app_url);
+    launchAiTarget(appSettings, {
+      onFallbackHint: (msg) => showToast(msg, 'info'),
+    });
     triggerSyncCopyFeedback(
       copyRes,
       exportScope === 'handwrite_only' && handwriteCount > 0
-        ? `已复制批改指令（仅填空与大题 ${handwriteCount}/${questions.length} 题）并打开 Gemini，切回后直接粘贴即可入库！`
-        : `已复制 ${questions.length} 题批改指令并打开 Gemini，切回后直接粘贴即可入库！`,
+        ? `已复制批改指令（仅填空与大题 ${handwriteCount}/${questions.length} 题）并打开 ${aiTarget.label}，切回后直接粘贴即可入库！`
+        : `已复制 ${questions.length} 题批改指令并打开 ${aiTarget.label}，切回后直接粘贴即可入库！`,
     );
   };
 
   /** 执行粘贴文本解析与 Dexie 批量入库 */
   const runImportGrading = async (rawText: string) => {
     if (!rawText.trim()) {
-      setPasteError('请先粘贴 Gemini 的批改回复内容');
+      setPasteError(`请先粘贴 ${aiTarget.label} 的批改回复内容`);
       return;
     }
     setImportingPaste(true);
@@ -210,8 +247,8 @@ export function SubmissionGraderPanel({
     try {
       const clipText = await navigator.clipboard.readText();
       if (!clipText.trim()) {
-        setPasteError('剪贴板内容为空，请先在 Gemini 中复制完整批改回复');
-        showToast('剪贴板为空，请先复制 Gemini 的回复', 'error');
+        setPasteError(`剪贴板内容为空，请先在 ${aiTarget.label} 中复制完整批改回复`);
+        showToast(`剪贴板为空，请先复制 ${aiTarget.label} 的回复`, 'error');
         return;
       }
       setPasteText(clipText);
@@ -311,6 +348,57 @@ export function SubmissionGraderPanel({
     showToast('已删除该份本地手写答卷');
   };
 
+  const manualRatedCount = useMemo(
+    () => questions.filter((q) => Boolean(manualRatings[q.id])).length,
+    [questions, manualRatings],
+  );
+
+  /** 提交快速手动四档自评 */
+  const handleSubmitManualGrading = async () => {
+    const entries = questions
+      .filter((q) => Boolean(manualRatings[q.id]))
+      .map((q) => ({
+        questionId: q.id,
+        result: manualRatings[q.id],
+      }));
+    if (entries.length === 0) {
+      showToast('请至少为 1 道题目选择四档自评', 'error');
+      return;
+    }
+    setSubmittingManual(true);
+    try {
+      const res = await submitManualGradingRecords({
+        courseId: course.id,
+        planId: plan.id,
+        entries,
+        refreshWeekend: autoRefreshWeekend,
+        markPlanGraded: true,
+      });
+      const refreshSuffix =
+        res.refreshedWeeks.length > 0
+          ? `（已同步刷新第 ${res.refreshedWeeks.join('、')} 周周末卷）`
+          : '';
+      const fullSummary = `${res.message}${refreshSuffix}`;
+      setLastImportSummary(fullSummary);
+      setManualRatings({});
+      setManualPanelOpen(false);
+      setPasteError('');
+      if (
+        res.totalImported > 0 &&
+        res.counts.careless === 0 &&
+        res.counts.partial === 0 &&
+        res.counts.wrong === 0
+      ) {
+        setShowAllCorrectCheer(true);
+      }
+      showToast(fullSummary, 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '手动自评写入失败', 'error');
+    } finally {
+      setSubmittingManual(false);
+    }
+  };
+
   const latestSub = submissions[0];
   const statusBadge =
     planStatus === 'graded' || latestSub?.status === 'confirmed'
@@ -318,7 +406,7 @@ export function SubmissionGraderPanel({
         ? `✓ 已批改入库 (${submissions.length})`
         : '✓ 已批改入库'
       : submissions.length === 0
-        ? 'Gemini 协同 / PDF 存档'
+        ? `${aiTarget.label} 协同 / PDF 存档`
         : `📄 已存 ${submissions.length} 份`;
 
   return (
@@ -341,7 +429,7 @@ export function SubmissionGraderPanel({
               </span>
             </div>
             <p className="truncate text-[11px] text-slate-500">
-              上传 PDF 离线存档，一键复制指令跳转本机 Gemini 批改后回填入库
+              上传 PDF 离线存档，一键复制指令跳转 {aiTarget.label} 批改后回填入库（或手动四档自评）
             </p>
           </div>
         </button>
@@ -355,14 +443,14 @@ export function SubmissionGraderPanel({
             onChange={(e) => handleUploadPdf(e.target.files?.[0])}
           />
 
-          {/* 主按钮：同步复制并跳转 Gemini */}
+          {/* 主按钮：同步复制并跳转配置好的 AI 目标 */}
           <button
             type="button"
-            onClick={handleCopyAndJumpGemini}
+            onClick={handleCopyAndJumpAi}
             className="inline-flex items-center gap-1.5 rounded-2xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm shadow-blue-600/20 transition hover:bg-blue-700 active:scale-[0.98]"
           >
             <ExternalLink className="h-3.5 w-3.5" />
-            📋 复制指令并跳转 Gemini
+            📋 复制指令并跳转 {aiTarget.label}
           </button>
 
           {/* 次级轻量复制按钮：仅复制批改提示词 */}
@@ -426,7 +514,7 @@ export function SubmissionGraderPanel({
           className="flex w-full items-center justify-between gap-2 text-left text-xs"
         >
           <div className="flex min-w-0 items-center gap-2">
-            <span className="font-bold text-slate-800">📥 粘贴 Gemini 回复并入库</span>
+            <span className="font-bold text-slate-800">📥 粘贴 {aiTarget.label} 回复并入库</span>
             {lastImportSummary && (
               <span className="truncate rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
                 ✓ {lastImportSummary}
@@ -477,20 +565,36 @@ export function SubmissionGraderPanel({
                 setPasteText(e.target.value);
                 if (pasteError) setPasteError('');
               }}
-              placeholder='整段粘贴 Gemini 的回复即可（自动容错提取 ```json ... ``` 代码块或最外层 JSON 对象/数组，无需手动删减前后讲评文字）...'
+              placeholder={`整段粘贴 ${aiTarget.label} 的回复即可（自动容错提取 \`\`\`json ... \`\`\` 代码块或最外层 JSON 对象/数组，无需手动删减前后讲评文字）...`}
               className="w-full rounded-xl border border-slate-200 bg-slate-50/80 p-3 font-mono text-[11px] leading-relaxed text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none"
             />
 
             {pasteError && (
-              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-700">
-                {pasteError}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-700">
+                <span>{pasteError}</span>
+                <button
+                  type="button"
+                  onClick={() => setManualPanelOpen(true)}
+                  className="shrink-0 rounded-lg border border-rose-300 bg-white px-2.5 py-1 font-semibold text-rose-700 hover:bg-rose-100"
+                >
+                  👉 解析失败？一键展开快速手动四档自评
+                </button>
               </div>
             )}
 
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] text-slate-500">
-                自动写入作答状态、错因标签与 AI 讲评，并将「{plan.id}」标记为已批改
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] text-slate-500">
+                  自动写入作答状态、错因标签与 AI 讲评，并将「{plan.id}」标记为已批改
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setManualPanelOpen((v) => !v)}
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-50"
+                >
+                  {manualPanelOpen ? '收起手动四档自评' : '不想贴 JSON？改用快速手动四档自评'}
+                </button>
+              </div>
               <button
                 type="button"
                 disabled={importingPaste || !pasteText.trim()}
@@ -505,6 +609,114 @@ export function SubmissionGraderPanel({
                 ✅ 写入本地数据库
               </button>
             </div>
+
+            {/* 批改解析失败 / 免贴 JSON 时的快速手动四档自评兜底面板 */}
+            {manualPanelOpen && (
+              <div className="mt-2 space-y-3 rounded-2xl border border-indigo-200/80 bg-indigo-50/40 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold text-indigo-950">
+                      ✋ 快速手动四档自评兜底（已选 {manualRatedCount} / {questions.length} 题）
+                    </div>
+                    <div className="text-[11px] text-slate-600">
+                      逐题点选四档掌握度，批量写入本地记录并同步刷新遗忘曲线与周末补缺卷。
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setManualRatings((prev) => {
+                          const next = { ...prev };
+                          for (const q of questions) {
+                            if (!next[q.id]) next[q.id] = 'correct';
+                          }
+                          return next;
+                        });
+                      }}
+                      className="rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-50"
+                    >
+                      未评题全标已掌握
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setManualRatings({})}
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100"
+                    >
+                      清空选择
+                    </button>
+                  </div>
+                </div>
+
+                <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+                  {questions.map((q, idx) => {
+                    const picked = manualRatings[q.id];
+                    return (
+                      <div
+                        key={q.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white px-3 py-2"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            <span className="font-bold text-slate-800">第 {idx + 1} 题</span>
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-600">
+                              {q.id}
+                            </span>
+                            <span className="truncate text-slate-500">{q.knowledge_point}</span>
+                          </div>
+                          <div className="mt-0.5 truncate text-[11px] text-slate-500">{q.stem}</div>
+                        </div>
+                        <div className="flex shrink-0 flex-wrap items-center gap-1">
+                          {FOUR_TIER_BUTTONS.map((tier) => {
+                            const active = picked === tier.result;
+                            return (
+                              <button
+                                key={tier.result}
+                                type="button"
+                                onClick={() =>
+                                  setManualRatings((prev) => {
+                                    const next = { ...prev };
+                                    if (active) delete next[q.id];
+                                    else next[q.id] = tier.result;
+                                    return next;
+                                  })
+                                }
+                                className={`rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
+                                  active
+                                    ? tier.activeClass
+                                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                                }`}
+                              >
+                                {tier.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-indigo-100 pt-2.5">
+                  <span className="text-[11px] text-slate-500">
+                    未选择的题目本次将跳过不写入，不会覆盖历史记录
+                  </span>
+                  <button
+                    type="button"
+                    disabled={submittingManual || manualRatedCount === 0}
+                    onClick={handleSubmitManualGrading}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:opacity-50"
+                  >
+                    {submittingManual ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                    )}
+                    ✅ 批量写入自评结果（{manualRatedCount} 题）
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -514,7 +726,7 @@ export function SubmissionGraderPanel({
         <div className="mt-3 space-y-2 border-t border-indigo-100/70 pt-3">
           {submissions.length === 0 ? (
             <div className="rounded-2xl bg-white/75 px-4 py-3 text-[11px] text-slate-500">
-              暂无本地 PDF 存档。你可直接点「📋 复制指令并跳转 Gemini」并在 Gemini 中发送 GoodNotes 导出的 PDF/截图；如需将手写 PDF 离线归档到本机，点击上方「上传交卷」即可。
+              暂无本地 PDF 存档。你可直接点「📋 复制指令并跳转 {aiTarget.label}」并在 {aiTarget.label} 中发送 GoodNotes 导出的 PDF/截图；如需将手写 PDF 离线归档到本机，点击上方「上传交卷」即可。
             </div>
           ) : (
             submissions.map((sub) => (

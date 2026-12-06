@@ -1,5 +1,6 @@
 import { db } from '../db';
 import { createUuid, nowIso } from '../platform';
+import { migrateLegacyAiSettings } from '@/services/ai-launcher';
 import {
   DEFAULT_APP_SETTINGS,
   DEFAULT_COURSE_STUDY_PREFS,
@@ -32,12 +33,10 @@ export async function loadAppSettings(): Promise<AppSettings> {
     return { ...DEFAULT_APP_SETTINGS };
   }
   const raw = entry.value as Record<string, unknown>;
+  const aiSettings = migrateLegacyAiSettings(raw);
   // 显式提取有效配置字段，静默忽略旧版本残留的 API Key / 模型等废弃字段
   return {
-    gemini_app_url:
-      typeof raw.gemini_app_url === 'string' && raw.gemini_app_url.trim()
-        ? raw.gemini_app_url
-        : DEFAULT_APP_SETTINGS.gemini_app_url,
+    ...aiSettings,
     materials_proxy_url:
       typeof raw.materials_proxy_url === 'string'
         ? raw.materials_proxy_url

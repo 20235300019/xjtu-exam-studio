@@ -12,11 +12,11 @@ import {
 } from 'lucide-react';
 import { RichText } from '@/components/math/RichText';
 import { CopyButton } from '@/components/ui/CopyButton';
+import { launchAiTarget, resolveAiLaunchTarget } from '@/services/ai-launcher';
 import {
   archiveQaFromText,
   buildGeminiQaArchivePrompt,
   copyTextPreservingGesture,
-  openExternalGeminiUrl,
   resolveAiAskPrompt,
   savePendingAiAskDraft,
 } from '@/services/gemini-collab';
@@ -71,6 +71,7 @@ export function AskAiModal({
 
   // 提前同步保持配置在内存中，避免点击跳转时因 await 丢失 iPadOS Safari 手势
   const appSettings = useLiveQuery(() => loadAppSettings(), [], DEFAULT_APP_SETTINGS);
+  const aiTarget = useMemo(() => resolveAiLaunchTarget(appSettings), [appSettings]);
 
   useEffect(() => {
     if (!open) return;
@@ -107,18 +108,19 @@ export function AskAiModal({
 
   const runArchiveFromText = async (rawText: string) => {
     try {
+      const modelLabel = `${aiTarget.label} 协同`;
       const res = await archiveQaFromText(rawText, {
         courseId,
         fallbackQuestionId: question?.id ?? null,
         fallbackQuestionText: effectivePrompt,
         selectedText,
-        modelLabel: 'Gemini App 协同',
+        modelLabel,
         syncPitfallTag,
       });
       setAnswer(res.aiAnswer);
       setAnswerSummary(res.summary);
       setAnswerPitfallTag(res.pitfallTag);
-      setUsedModel('Gemini App 协同');
+      setUsedModel(modelLabel);
       setSavedId(res.id);
       setManualMode(false);
       setShowPreview(false);
@@ -130,8 +132,8 @@ export function AskAiModal({
     }
   };
 
-  /** 主按钮：同步复制完整上下文 + sessionStorage 暂存 + 展开粘贴归档视图 + 跳转 Gemini */
-  const handleCopyAndJumpGemini = () => {
+  /** 主按钮：同步复制完整上下文 + sessionStorage 暂存 + 展开粘贴归档视图 + 跳转所选 AI */
+  const handleCopyAndJumpAi = () => {
     const copyRes = copyTextPreservingGesture(fullContextPrompt);
     savePendingAiAskDraft({
       courseId,
@@ -147,14 +149,16 @@ export function AskAiModal({
       createdAt: nowIso(),
     });
     setManualMode(true);
-    openExternalGeminiUrl(appSettings.gemini_app_url);
+    launchAiTarget(appSettings, {
+      onFallbackHint: (msg) => showToast(msg, 'info'),
+    });
 
     if (copyRes.syncCopied) {
-      showToast('已复制完整上下文并跳转 Gemini，切回后直接粘贴即可归档！', 'success');
+      showToast(`已复制完整上下文并跳转 ${aiTarget.label}，切回后直接粘贴即可归档！`, 'success');
     } else if (copyRes.asyncCopyPromise) {
       copyRes.asyncCopyPromise.then((ok) => {
         if (ok) {
-          showToast('已复制完整上下文并跳转 Gemini，切回后直接粘贴即可归档！', 'success');
+          showToast(`已复制完整上下文并跳转 ${aiTarget.label}，切回后直接粘贴即可归档！`, 'success');
         } else {
           setCopyFallbackText(fullContextPrompt);
         }
@@ -175,7 +179,7 @@ export function AskAiModal({
     try {
       const clipText = await navigator.clipboard.readText();
       if (!clipText.trim()) {
-        showToast('剪贴板为空，请先在 Gemini 中复制回答或归档代码块', 'error');
+        showToast(`剪贴板为空，请先在 ${aiTarget.label} 中复制回答或归档代码块`, 'error');
         manualTextareaRef.current?.focus();
         return;
       }
@@ -281,11 +285,11 @@ export function AskAiModal({
 
             <button
               type="button"
-              onClick={handleCopyAndJumpGemini}
+              onClick={handleCopyAndJumpAi}
               className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-blue-600/20 transition hover:bg-blue-700 active:scale-[0.98]"
             >
               <ExternalLink className="h-3.5 w-3.5" />
-              📋 复制上下文并跳转 Gemini
+              📋 复制上下文并跳转 {aiTarget.label}
             </button>
           </div>
 
@@ -359,7 +363,7 @@ export function AskAiModal({
                 rows={5}
                 value={manualAnswer}
                 onChange={(e) => setManualAnswer(e.target.value)}
-                placeholder="支持直接粘贴 [XJTU_QA_ARCHIVE]...[/XJTU_QA_ARCHIVE] 归档块或整段 Gemini 回复；若无结构化标记则自动按纯文本普通笔记归档（保留 Markdown 与 LaTeX 公式）..."
+                placeholder={`支持直接粘贴 [XJTU_QA_ARCHIVE]...[/XJTU_QA_ARCHIVE] 归档块或整段 ${aiTarget.label} 回复；若无结构化标记则自动按纯文本普通笔记归档（保留 Markdown 与 LaTeX 公式）...`}
                 className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs leading-relaxed text-slate-800 focus:border-blue-500 focus:outline-none"
               />
 
