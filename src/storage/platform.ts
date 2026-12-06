@@ -4,12 +4,20 @@
 export interface PlatformInfo {
   isTauri: boolean;
   isIOS: boolean;
+  isAndroid: boolean;
+  isHarmonyOS: boolean;
   isStandalonePWA: boolean;
 }
 
 export function detectPlatform(): PlatformInfo {
   if (typeof window === 'undefined') {
-    return { isTauri: false, isIOS: false, isStandalonePWA: false };
+    return {
+      isTauri: false,
+      isIOS: false,
+      isAndroid: false,
+      isHarmonyOS: false,
+      isStandalonePWA: false,
+    };
   }
   const win = window as unknown as Record<string, unknown>;
   const isTauri = Boolean(win.__TAURI_INTERNALS__ || win.__TAURI__);
@@ -17,11 +25,13 @@ export function detectPlatform(): PlatformInfo {
   const isIOS =
     /iPad|iPhone|iPod/.test(ua) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isHarmonyOS = /HarmonyOS|OpenHarmony/i.test(ua);
+  const isAndroid = /Android/i.test(ua) && !isHarmonyOS;
   const isStandalonePWA =
     window.matchMedia?.('(display-mode: standalone)').matches ||
     Boolean((navigator as unknown as { standalone?: boolean }).standalone);
 
-  return { isTauri, isIOS, isStandalonePWA };
+  return { isTauri, isIOS, isAndroid, isHarmonyOS, isStandalonePWA };
 }
 
 /** 生成兼容全浏览器（含非 HTTPS 局域网 Safari）的 UUID v4 */

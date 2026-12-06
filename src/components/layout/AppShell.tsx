@@ -13,6 +13,7 @@ import {
   Wifi,
   WifiOff,
 } from 'lucide-react';
+import { PwaInstallGuideBanner } from '@/components/layout/PwaInstallGuideBanner';
 import { syncWithWebDav } from '@/services/webdav-sync';
 import { loadAppSettings } from '@/storage';
 import { useAppStore, type NavView } from '@/stores/useAppStore';
@@ -194,7 +195,10 @@ export function AppShell({ courses, children }: AppShellProps) {
           </div>
         </aside>
 
-        <main className="min-w-0 flex-1 px-4 py-5 pb-[calc(7.5rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-8 lg:py-6 lg:pb-12">{children}</main>
+        <main className="min-w-0 flex-1 px-4 py-5 pb-[calc(7.5rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-8 lg:py-6 lg:pb-12">
+          <PwaInstallGuideBanner />
+          {children}
+        </main>
       </div>
 
       {/* 移动端 / iPad 竖屏：精简 5 项居中悬浮毛玻璃胶囊底部导航栏 */}
