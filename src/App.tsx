@@ -20,7 +20,6 @@ export function App() {
     activeView,
     activeCourseId,
     aiAskRequest,
-    printPaperOptions,
     setActiveCourseId,
     setOnline,
     openAskAi,
@@ -71,7 +70,7 @@ export function App() {
 
   return (
     <>
-      <div className={printPaperOptions ? 'hidden' : 'print:hidden'}>
+      <div className="print:hidden">
         <AppShell courses={courses}>
           <ErrorBoundary>{renderPage()}</ErrorBoundary>
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { AlertCircle, ChevronDown, ChevronUp, Printer, ShieldAlert, Target, X } from 'lucide-react';
+import { AlertCircle, ChevronDown, ChevronUp, FileDown, ShieldAlert, Target, X } from 'lucide-react';
 import { computeMistakeSeverity, type MistakeSeverity } from '@/core';
 import { MascotSticker } from '@/components/mascot/MascotSticker';
 import { QuestionCard } from '@/components/question/QuestionCard';
@@ -250,7 +250,7 @@ export function MistakesPage() {
               onClick={() => handleExportReviewHandbook('pure')}
               className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
             >
-              <Printer className="h-3.5 w-3.5" />
+              <FileDown className="h-3.5 w-3.5" />
               导出错题重做卷 PDF
             </button>
             <button
@@ -258,7 +258,7 @@ export function MistakesPage() {
               onClick={() => handleExportReviewHandbook('solution')}
               className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
             >
-              <Printer className="h-3.5 w-3.5" />
+              <FileDown className="h-3.5 w-3.5" />
               导出《考前复盘手册》
             </button>
           </div>

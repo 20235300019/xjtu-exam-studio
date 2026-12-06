@@ -4,7 +4,6 @@ import {
   Clock,
   FileDown,
   Play,
-  Printer,
   Save,
   Shuffle,
   SlidersHorizontal,
@@ -467,7 +466,7 @@ export function PaperBuilderPage() {
               onClick={() => handleExportPdf('pure')}
               className="inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-white px-3 py-1.5 font-semibold text-blue-700 hover:bg-blue-50"
             >
-              <Printer className="h-3.5 w-3.5" />
+              <FileDown className="h-3.5 w-3.5" />
               纯净手写 PDF
             </button>
             <button
@@ -475,7 +474,7 @@ export function PaperBuilderPage() {
               onClick={() => handleExportPdf('solution')}
               className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-white px-3 py-1.5 font-semibold text-emerald-700 hover:bg-emerald-50"
             >
-              <Printer className="h-3.5 w-3.5" />
+              <FileDown className="h-3.5 w-3.5" />
               含解析 PDF
             </button>
             <button

@@ -246,6 +246,26 @@
   font-size: 1.02em;
 }
 
+/* 离屏 Canvas 渲染 PDF 时隐藏屏幕阅读器专用的 MathML 节点，防止公式出现重影 */
+.pdf-render-sandbox .katex-mathml {
+  display: none !important;
+}
+
+.pdf-render-sandbox .paper-header,
+.pdf-render-sandbox .pitfall-box,
+.pdf-render-sandbox .section-title,
+.pdf-render-sandbox .q-item {
+  background-color: #ffffff;
+}
+
+.pdf-render-sandbox .pitfall-box {
+  background-color: #fffbeb;
+}
+
+.pdf-render-sandbox .section-title {
+  background-color: #f1f5f9;
+}
+
 @media print {
   @page {
     size: A4 portrait;

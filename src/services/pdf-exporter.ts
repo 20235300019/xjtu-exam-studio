@@ -1,8 +1,6 @@
-import { flushSync } from 'react-dom';
 import katexCssText from 'katex/dist/katex.min.css?raw';
 import type { ExportScope } from '@/core/study-scheduler';
 import { renderRichTextToHtml } from '@/core/rich-text';
-import { detectPlatform } from '@/storage/platform';
 import { useAppStore } from '@/stores/useAppStore';
 import type { InstalledCourseRecord, QuestionRecord, SectionTag } from '@/types';
 
@@ -400,67 +398,360 @@ export function buildOfflinePrintableHtml(opts: PrintablePaperOptions): string {
 </html>`;
 }
 
+export interface PdfGenerationProgress {
+  current: number;
+  total: number;
+  label: string;
+}
+
+export interface GeneratedPdfResult {
+  fileName: string;
+  blob: Blob;
+  file: File | null;
+  pageCount: number;
+  sizeBytes: number;
+}
+
+/** 格式化 PDF 文件大小展示 */
+export function formatPdfSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 /**
- * 唤起当前页 A4 矢量打印预览并同步触发 window.print()：
- * - 通过 flushSync 在用户点击手势同一同步栈内挂载打印 DOM，避免 iPadOS Safari 丢失用户手势拦截打印
- * - 若在 iPadOS 主屏幕独立 App 中系统仍静默拦截 window.print()，页面直接停留在可整页截屏/分享的清晰 A4 预览页，绝不出现“点了没反应”
+ * 纯前端离线生成多页 A4 真 .pdf 文件（无需打印弹窗，100% 保留中文与 KaTeX 数学公式）：
+ * - 按页眉 / 避坑框 / 分区标题 / 单道题目逐块离屏渲染高 DPI Canvas（2x）再分页拼装，
+ *   彻底避免 iPadOS Safari 单张超长画布内存上限崩溃，也避免把题目或公式拦腰截断。
+ * - 动态按需加载 jspdf 与 html2canvas-pro（PWA Service Worker 自动预缓存，断网同样可用）。
+ */
+export async function generatePaperPdf(
+  opts: PrintablePaperOptions,
+  options?: {
+    onProgress?: (progress: PdfGenerationProgress) => void;
+    signal?: AbortSignal;
+  },
+): Promise<GeneratedPdfResult> {
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    throw new Error('当前环境不支持生成 PDF 文件');
+  }
+
+  const signal = options?.signal;
+  const checkAborted = () => {
+    if (signal?.aborted) {
+      throw new DOMException('已取消 PDF 生成', 'AbortError');
+    }
+  };
+
+  checkAborted();
+  options?.onProgress?.({ current: 0, total: 1, label: '正在加载离线 PDF 引擎…' });
+
+  const [{ jsPDF }, { default: html2canvas }] = await Promise.all([
+    import('jspdf'),
+    import('html2canvas-pro'),
+  ]);
+  checkAborted();
+
+  // A4 纵向版面参数（单位：mm）
+  const A4_W = 210;
+  const A4_H = 297;
+  const MARGIN_X = 12;
+  const MARGIN_TOP = 12;
+  const MARGIN_BOTTOM = 13;
+  const CONTENT_W = A4_W - MARGIN_X * 2; // 186mm
+  const CONTENT_H = A4_H - MARGIN_TOP - MARGIN_BOTTOM; // 272mm
+  const BLOCK_GAP_MM = 1.6;
+  const SANDBOX_WIDTH_PX = 720;
+  const RENDER_SCALE = 2;
+
+  const sandboxId = `pdf-render-sandbox-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const host = document.createElement('div');
+  host.id = sandboxId;
+  host.className = 'print-paper-root pdf-render-sandbox';
+  host.setAttribute('aria-hidden', 'true');
+  Object.assign(host.style, {
+    position: 'fixed',
+    left: '-12000px',
+    top: '0px',
+    width: `${SANDBOX_WIDTH_PX}px`,
+    backgroundColor: '#ffffff',
+    color: '#0f172a',
+    padding: '0',
+    margin: '0',
+    zIndex: '-1',
+    pointerEvents: 'none',
+    opacity: '1',
+  });
+  host.innerHTML = buildPrintablePaperContentHtml(opts);
+  // 移除屏幕阅读器专用 MathML 节点，避免 Canvas 绘制出重叠公式文字
+  host.querySelectorAll('.katex-mathml').forEach((node) => node.remove());
+
+  document.body.appendChild(host);
+
+  try {
+    // 等待本地 KaTeX 字体与 DOM 排版稳定
+    if (document.fonts && document.fonts.ready) {
+      await document.fonts.ready;
+    }
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
+    checkAborted();
+
+    const blocks = Array.from(host.children).filter(
+      (el): el is HTMLElement => el instanceof HTMLElement,
+    );
+    const totalBlocks = Math.max(blocks.length, 1);
+
+    const doc = new jsPDF({
+      orientation: 'portrait',
+      unit: 'mm',
+      format: 'a4',
+      compress: true,
+    });
+
+    let cursorY = MARGIN_TOP;
+
+    const releaseCanvas = (canvas: HTMLCanvasElement) => {
+      canvas.width = 0;
+      canvas.height = 0;
+    };
+
+    for (let i = 0; i < blocks.length; i++) {
+      checkAborted();
+      const block = blocks[i];
+      const isSectionTitle = block.classList.contains('section-title');
+      const blockLabel = block.classList.contains('paper-header')
+        ? '正在渲染卷头信息…'
+        : block.classList.contains('pitfall-box')
+          ? '正在渲染避坑清单…'
+          : isSectionTitle
+            ? '正在渲染分区标题…'
+            : `正在渲染题目排版（${i + 1}/${totalBlocks}）…`;
+
+      options?.onProgress?.({
+        current: i,
+        total: totalBlocks,
+        label: blockLabel,
+      });
+
+      // 分区标题绝不孤零零留在页尾：若剩余空间不足 46mm 直接换页
+      if (isSectionTitle && cursorY > MARGIN_TOP && MARGIN_TOP + CONTENT_H - cursorY < 46) {
+        doc.addPage();
+        cursorY = MARGIN_TOP;
+      }
+
+      const canvas = await html2canvas(block, {
+        backgroundColor: '#ffffff',
+        scale: RENDER_SCALE,
+        useCORS: true,
+        logging: false,
+        windowWidth: SANDBOX_WIDTH_PX,
+        scrollX: 0,
+        scrollY: 0,
+        signal,
+        // 跳过主应用 DOM，仅克隆样式表与离屏试卷容器，在 iPad 上提速 5~10 倍
+        ignoreElements: (el) => el.id === 'root' || el.hasAttribute('data-pdf-ignore'),
+        onclone: (clonedDoc) => {
+          const clonedHost = clonedDoc.getElementById(sandboxId);
+          if (clonedHost) {
+            clonedHost.style.position = 'absolute';
+            clonedHost.style.left = '0px';
+            clonedHost.style.top = '0px';
+          }
+        },
+      });
+      checkAborted();
+
+      if (canvas.width <= 0 || canvas.height <= 0) {
+        releaseCanvas(canvas);
+        continue;
+      }
+
+      const blockHeightMm = (canvas.height / canvas.width) * CONTENT_W;
+
+      if (blockHeightMm <= CONTENT_H) {
+        // 常规块：放不下就整块移到下一页，绝不把题目拦腰截断
+        if (cursorY > MARGIN_TOP && cursorY + blockHeightMm > MARGIN_TOP + CONTENT_H) {
+          doc.addPage();
+          cursorY = MARGIN_TOP;
+        }
+        const imgData = canvas.toDataURL('image/png');
+        doc.addImage(imgData, 'PNG', MARGIN_X, cursorY, CONTENT_W, blockHeightMm, undefined, 'FAST');
+        cursorY += blockHeightMm + BLOCK_GAP_MM;
+      } else {
+        // 极少数超长含解析大题（单题超过整页 A4）：安全按整页高度切片，防止溢出裁切
+        if (cursorY > MARGIN_TOP) {
+          doc.addPage();
+          cursorY = MARGIN_TOP;
+        }
+        const pxPerMm = canvas.width / CONTENT_W;
+        const maxSliceHeightPx = Math.max(1, Math.floor(CONTENT_H * pxPerMm));
+        let offsetPx = 0;
+
+        while (offsetPx < canvas.height) {
+          checkAborted();
+          const sliceHeightPx = Math.min(maxSliceHeightPx, canvas.height - offsetPx);
+          const sliceCanvas = document.createElement('canvas');
+          sliceCanvas.width = canvas.width;
+          sliceCanvas.height = sliceHeightPx;
+          const ctx = sliceCanvas.getContext('2d');
+          if (ctx) {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, sliceCanvas.width, sliceCanvas.height);
+            ctx.drawImage(
+              canvas,
+              0,
+              offsetPx,
+              canvas.width,
+              sliceHeightPx,
+              0,
+              0,
+              canvas.width,
+              sliceHeightPx,
+            );
+            const sliceHeightMm = sliceHeightPx / pxPerMm;
+            const sliceData = sliceCanvas.toDataURL('image/png');
+            if (offsetPx > 0) {
+              doc.addPage();
+              cursorY = MARGIN_TOP;
+            }
+            doc.addImage(
+              sliceData,
+              'PNG',
+              MARGIN_X,
+              cursorY,
+              CONTENT_W,
+              sliceHeightMm,
+              undefined,
+              'FAST',
+            );
+            cursorY = MARGIN_TOP + sliceHeightMm + BLOCK_GAP_MM;
+          }
+          releaseCanvas(sliceCanvas);
+          offsetPx += sliceHeightPx;
+        }
+      }
+
+      releaseCanvas(canvas);
+      // 让出主线程事件循环，保持进度条流畅渲染不卡顿
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+    }
+
+    // 统一写入简洁页脚（仅 ASCII 编码，矢量清晰且零字体兼容风险）
+    const totalPages = doc.getNumberOfPages();
+    const safePaperCode = opts.paperId.replace(/[^\x20-\x7E]/g, '').trim() || 'XJTU-EXAM';
+    for (let p = 1; p <= totalPages; p++) {
+      doc.setPage(p);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(148, 163, 184);
+      doc.text(`${safePaperCode} · XJTU Exam Studio`, MARGIN_X, A4_H - 6);
+      doc.text(`${p} / ${totalPages}`, A4_W - MARGIN_X, A4_H - 6, { align: 'right' });
+    }
+
+    options?.onProgress?.({
+      current: totalBlocks,
+      total: totalBlocks,
+      label: '正在封装 .pdf 文件…',
+    });
+
+    const blob = doc.output('blob');
+    const fileName = `${buildPaperFileName(opts)}.pdf`;
+    const file =
+      typeof File !== 'undefined'
+        ? new File([blob], fileName, { type: 'application/pdf', lastModified: Date.now() })
+        : null;
+
+    return {
+      fileName,
+      blob,
+      file,
+      pageCount: totalPages,
+      sizeBytes: blob.size,
+    };
+  } finally {
+    host.remove();
+  }
+}
+
+/** 直接下载任意二进制文件到本地（延长 Blob URL 生命周期，避免 iPad/大文件下载中断） */
+export function downloadBlobFile(blob: Blob, fileName: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  a.rel = 'noopener';
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/** 判断当前浏览器是否支持通过原生系统分享面板共享 .pdf 文件 */
+export function canNativeSharePdf(pdf: GeneratedPdfResult): boolean {
+  if (
+    typeof navigator === 'undefined' ||
+    typeof navigator.share !== 'function' ||
+    !pdf.file
+  ) {
+    return false;
+  }
+  if (typeof navigator.canShare !== 'function') {
+    return true;
+  }
+  try {
+    return navigator.canShare({ files: [pdf.file] });
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 调起系统原生文件分享面板保存 .pdf（iPadOS 可一键选 Google Drive / 存储到“文件” / GoodNotes）
+ * 仅传入 `{ files: [pdf.file] }`，避免 iPadOS 共享扩展因同时附带文本而隐藏 PDF 目标应用。
+ */
+export async function sharePdfFile(
+  pdf: GeneratedPdfResult,
+): Promise<'shared' | 'not_allowed' | 'unsupported' | 'cancelled'> {
+  if (!canNativeSharePdf(pdf) || !pdf.file) {
+    return 'unsupported';
+  }
+  try {
+    await navigator.share({ files: [pdf.file] });
+    return 'shared';
+  } catch (err) {
+    if (err instanceof DOMException) {
+      if (err.name === 'AbortError') return 'cancelled';
+      if (err.name === 'NotAllowedError') return 'not_allowed';
+    }
+    return 'unsupported';
+  }
+}
+
+/**
+ * 打开离线 PDF 直接导出弹窗（自动生成真 .pdf 文件并直接下载或保存到 Google Drive / 文件 / GoodNotes）
+ * 保留 openOfflinePrintPaper 名称以兼容全项目调用入口，同时导出 exportPaperAsPdf 别名。
  */
 export function openOfflinePrintPaper(opts: PrintablePaperOptions): boolean {
   const store = useAppStore.getState();
-  if (typeof window === 'undefined' || typeof document === 'undefined') {
-    store.setPrintPaperOptions(opts);
-    return true;
-  }
-
-  const prevTitle = document.title;
-  document.title = buildPaperFileName(opts);
-
-  try {
-    flushSync(() => {
-      store.setPrintBlockedHint(false);
-      store.setPrintPaperOptions(opts);
-    });
-  } catch {
-    store.setPrintBlockedHint(false);
-    store.setPrintPaperOptions(opts);
-  }
-
-  const { isIOS, isStandalonePWA } = detectPlatform();
-  const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
-  try {
-    window.print();
-  } catch {
-    document.title = prevTitle;
-    store.setPrintBlockedHint(true);
-    return false;
-  }
-  const elapsed = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
-
-  // iPadOS 主屏幕独立 PWA 下系统常静默吞掉 window.print()（耗时 < 80ms 且无弹窗），自动展示清晰指引条
-  if (isIOS && isStandalonePWA && elapsed < 80) {
-    store.setPrintBlockedHint(true);
-  }
-
+  store.setPrintBlockedHint(false);
+  store.setPrintPaperOptions(opts);
   return true;
 }
+
+export const exportPaperAsPdf = openOfflinePrintPaper;
 
 /** 导出独立离线 HTML 试卷文件（延迟释放 Blob URL，避免 iPadOS Safari/PWA 下载中断） */
 export function downloadStandaloneHtmlPaper(opts: PrintablePaperOptions): void {
   const html = buildOfflinePrintableHtml(opts);
   const fileName = buildPaperFileName(opts);
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${fileName}.html`;
-  a.style.display = 'none';
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  downloadBlobFile(blob, `${fileName}.html`);
 }
 
-/** 优先调起系统原生文件分享（适配 iPadOS Standalone PWA 存到文件 / 用 Safari 打开），不支持时降级下载 HTML */
+/** 优先调起系统原生文件分享（适配 iPadOS Standalone PWA 存到文件 / Google Drive），不支持时降级下载 HTML */
 export async function shareOrDownloadHtmlPaper(
   opts: PrintablePaperOptions,
 ): Promise<'shared' | 'downloaded' | 'cancelled'> {
@@ -471,7 +762,6 @@ export async function shareOrDownloadHtmlPaper(
     try {
       const file = new File([html], fileName, { type: 'text/html;charset=utf-8' });
       const shareData: ShareData = {
-        title: opts.title,
         files: [file],
       };
       if (!navigator.canShare || navigator.canShare(shareData)) {

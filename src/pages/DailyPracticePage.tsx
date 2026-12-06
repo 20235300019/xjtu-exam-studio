@@ -11,7 +11,6 @@ import {
   FileDown,
   Forward,
   Layers,
-  Printer,
   RefreshCw,
 } from 'lucide-react';
 import {
@@ -661,7 +660,7 @@ export function DailyPracticePage() {
                 }
                 className="inline-flex items-center gap-1 rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 shadow-2xs hover:bg-indigo-50"
               >
-                <Printer className="h-3 w-3" /> 导出复习池 PDF
+                <FileDown className="h-3 w-3" /> 导出复习池 PDF
               </button>
               <button
                 type="button"
@@ -842,7 +841,7 @@ export function DailyPracticePage() {
               onClick={() => handleExportPdf('pure')}
               className="inline-flex items-center gap-1.5 rounded-2xl bg-white px-4 py-2 text-xs font-semibold text-slate-900 shadow-sm transition hover:bg-blue-50"
             >
-              <Printer className="h-3.5 w-3.5 text-blue-600" />
+              <FileDown className="h-3.5 w-3.5 text-blue-600" />
               纯净手写 PDF
             </button>
             <button
@@ -850,7 +849,7 @@ export function DailyPracticePage() {
               onClick={() => handleExportPdf('solution')}
               className="inline-flex items-center gap-1.5 rounded-2xl bg-emerald-400/20 px-3.5 py-2 text-xs font-semibold text-emerald-100 ring-1 ring-emerald-300/30 transition hover:bg-emerald-400/30"
             >
-              <Printer className="h-3.5 w-3.5" />
+              <FileDown className="h-3.5 w-3.5" />
               含解析 PDF
             </button>
             <button
