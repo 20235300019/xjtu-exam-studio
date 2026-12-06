@@ -61,15 +61,118 @@ const SLOT_ORDER: Record<string, number> = {
   MOCK: 6,
 };
 
-/** 电量档位过滤：保底档仅保留高频(4~5星)或基础题(difficulty===1) */
-export function filterItemsByEnergyTier<T extends { question: QuestionRecord }>(
-  items: T[],
-  tier: EnergyTier,
-): T[] {
-  if (tier === 'standard') return items;
-  return items.filter(
+/** 计算保底档单题保留优先级：兼顾错题清零、考频、基础拿分性价比与耗时控制 */
+function computeMinimumTierScore<T extends { question: QuestionRecord; sectionTag?: SectionTag }>(
+  entry: T,
+): number {
+  const q = entry.question;
+  let score = 0;
+
+  // 周末错题重做区最高优先级，保底也优先清零已暴露薄弱点
+  if (entry.sectionTag === 'mistake_redo') {
+    score += 30;
+  }
+
+  // 考频权重（1~5 星 -> 10~50 分）
+  score += (q.frequency || 2) * 10;
+
+  // 难度性价比：保底档优先保住基础(1)与中档核心(2)，优先舍弃偏难压轴(4)
+  if (q.difficulty === 1) {
+    score += 14;
+  } else if (q.difficulty === 2) {
+    score += 10;
+  } else if (q.difficulty === 3) {
+    score += 4;
+  }
+
+  // 期末真题微幅加权
+  if (q.exam_type === 'final') {
+    score += 3;
+  }
+
+  // 超长耗时题在保底档略降优先级，兼顾总耗时明显减负
+  const minutes = q.estimated_minutes || 5;
+  if (minutes > 8) {
+    score -= Math.min(6, (minutes - 8) * 0.5);
+  }
+
+  return score;
+}
+
+/** 计算保底档目标题量：严格锚定在标准档的 60%~70% 区间（小体量保证严格少于标准档且至少 1 题） */
+function resolveMinimumTierTargetCount(total: number, naturalCoreCount: number): number {
+  if (total <= 1) return total;
+  if (total === 2) return 1;
+
+  const lower = Math.max(1, Math.ceil(total * 0.6));
+  const upper = Math.min(total - 1, Math.floor(total * 0.7));
+
+  if (lower <= upper) {
+    // 若自然高频/基础题数量恰好落在 60%~70% 区间，直接采用；否则收敛到约 65% 目标值
+    if (naturalCoreCount >= lower && naturalCoreCount <= upper) {
+      return naturalCoreCount;
+    }
+    const target = Math.round(total * 0.65);
+    return Math.min(upper, Math.max(lower, target));
+  }
+
+  // 极小整数（如 N=4 时 60%=2.4、70%=2.8 无整数解）：取最接近 65% 且严格小于全量的整数
+  return Math.max(1, Math.min(total - 1, Math.round(total * 0.65)));
+}
+
+/**
+ * 电量档位过滤：
+ * - standard：全量保留
+ * - minimum（保底档）：将体量控制在标准档的 60%~70%，优先保证每个考点至少保留 1 道最高价值核心题，
+ *   再按「错题重做 > 高考频 > 基础/中档性价比 > 耗时」补齐至目标题量，并严格维持原题顺序。
+ */
+export function filterItemsByEnergyTier<
+  T extends { question: QuestionRecord; sectionTag?: SectionTag },
+>(items: T[], tier: EnergyTier): T[] {
+  if (tier === 'standard' || items.length <= 1) return items;
+
+  const naturalCoreCount = items.filter(
     ({ question }) => (question.frequency || 0) >= 4 || question.difficulty === 1,
-  );
+  ).length;
+  const targetCount = resolveMinimumTierTargetCount(items.length, naturalCoreCount);
+
+  const ranked = items.map((entry, originalIdx) => ({
+    entry,
+    originalIdx,
+    score: computeMinimumTierScore(entry),
+    kpKey: `${entry.question.chapter_no}::${entry.question.knowledge_point || entry.question.id}`,
+  }));
+
+  const sortByScoreDesc = (a: (typeof ranked)[number], b: (typeof ranked)[number]) =>
+    b.score !== a.score ? b.score - a.score : a.originalIdx - b.originalIdx;
+
+  // 第一轮：按知识点分组，每个知识点选出优先级最高的 1 道代表题，避免某考点被整体清空
+  const bestByKp = new Map<string, (typeof ranked)[number]>();
+  for (const item of ranked) {
+    const existing = bestByKp.get(item.kpKey);
+    if (!existing || sortByScoreDesc(item, existing) < 0) {
+      bestByKp.set(item.kpKey, item);
+    }
+  }
+
+  const pickedIdxSet = new Set<number>();
+  const kpLeaders = [...bestByKp.values()].sort(sortByScoreDesc);
+  for (const leader of kpLeaders) {
+    if (pickedIdxSet.size >= targetCount) break;
+    pickedIdxSet.add(leader.originalIdx);
+  }
+
+  // 第二轮：从剩余题目中按综合优先级补齐至 60%~70% 目标题量
+  if (pickedIdxSet.size < targetCount) {
+    const rest = ranked.filter((r) => !pickedIdxSet.has(r.originalIdx)).sort(sortByScoreDesc);
+    for (const item of rest) {
+      if (pickedIdxSet.size >= targetCount) break;
+      pickedIdxSet.add(item.originalIdx);
+    }
+  }
+
+  // 严格保持原套卷先后顺序返回
+  return items.filter((_, idx) => pickedIdxSet.has(idx));
 }
 
 /** 根据题目列表累加预估耗时（分钟） */

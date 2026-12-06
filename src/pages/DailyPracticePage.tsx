@@ -262,7 +262,7 @@ export function DailyPracticePage() {
           deferredTasks: courseDeferredTasks,
         });
 
-  // 电量档位即时过滤（保底档：高频 4~5 星或基础题）
+  // 电量档位即时过滤（保底档：按标准档 60%~70% 体量精选高频核心与全考点覆盖题）
   const visibleList = filterItemsByEnergyTier(baseResolvedList, energyTier);
   const minimumCount = filterItemsByEnergyTier(baseResolvedList, 'minimum').length;
   const estimatedMinutes = estimateItemsMinutes(
@@ -1022,7 +1022,7 @@ export function DailyPracticePage() {
         <div className="rounded-3xl bg-white p-8 text-center text-sm text-slate-500 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
           {energyTier === 'minimum' ? (
             <div className="space-y-3">
-              <p>当前「保底档」未匹配到 4~5 星高频或基础题。</p>
+              <p>当前「保底档」暂无可展示题目。</p>
               <button
                 type="button"
                 onClick={() => setEnergyTier('standard')}

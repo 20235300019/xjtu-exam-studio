@@ -179,10 +179,35 @@ describe('核心算法与课程包规范单测', () => {
     }));
     const entries = qs.map((question) => ({ question, sectionTag: 'main' as const }));
     const minEntries = filterItemsByEnergyTier(entries, 'minimum');
-    expect(minEntries.length).toBeGreaterThan(0);
-    expect(
-      minEntries.every((e) => e.question.frequency >= 4 || e.question.difficulty === 1),
-    ).toBe(true);
+    expect(minEntries).toHaveLength(3); // 5 题的 60% -> 3 题
+
+    // 验证即使全卷均为 4~5 星高频题，保底档体量也严格落在标准档的 60%~70% 区间且优先覆盖不同考点
+    for (const total of [5, 8, 10, 12, 14, 15, 20]) {
+      const mockAllHighFreq = Array.from({ length: total }, (_, idx) => ({
+        question: {
+          ...qs[idx % qs.length],
+          id: `HF-${idx + 1}`,
+          chapter_no: 3,
+          knowledge_point: `考点${(idx % 4) + 1}`,
+          frequency: idx % 3 === 0 ? 5 : 4,
+          difficulty: (idx % 4) + 1,
+          estimated_minutes: idx % 4 === 3 ? 15 : 5,
+        },
+        sectionTag: 'main' as const,
+      }));
+      const picked = filterItemsByEnergyTier(mockAllHighFreq, 'minimum');
+      const ratio = picked.length / total;
+      expect(ratio).toBeGreaterThanOrEqual(0.6);
+      expect(ratio).toBeLessThanOrEqual(0.7);
+      // 至少覆盖全部 4 个知识点（total >= 5 时保底题量 >= 3，total >= 8 时 >= 5 必覆盖全部 4 考点）
+      if (total >= 8) {
+        const coveredKps = new Set(picked.map((p) => p.question.knowledge_point));
+        expect(coveredKps.size).toBe(4);
+      }
+      // 保持原题顺序
+      const pickedOrder = picked.map((p) => Number(p.question.id.replace('HF-', '')));
+      expect(pickedOrder).toEqual([...pickedOrder].sort((a, b) => a - b));
+    }
 
     const w1d1: StudyPlanRecord = {
       id: 'DEMO-W1-D1',
