@@ -4,8 +4,10 @@ import { strFromU8, unzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import {
   applyCustomQuestionCount,
+  buildChapterCalibrationPrompt,
   buildNextWeekSpreadUpdates,
   buildWeekendMergedList,
+  compareChapterNo,
   computeCoursePressureStats,
   computeMistakeSeverity,
   computeNextReviewSchedule,
@@ -14,9 +16,16 @@ import {
   filterQuestionsByLearnedChapters,
   findSimilarQuestions,
   generateCustomPaper,
+  isCustomChapterOrderActive,
+  matchTocTextToChapterOrder,
+  moveChapterInOrder,
+  normalizeChapterOrder,
+  parseAiChapterOrderResponse,
   renderRichTextToHtml,
+  reorderChapterList,
   resolveAllowedChapterSet,
   resolveTargetWeekendPlanId,
+  sortChaptersByOrder,
 } from '@/core';
 import { DEMO_COURSE_PACK } from '@/services/demo-pack';
 import { buildCopyableContextPrompt } from '@/services/gemini-collab';
@@ -409,5 +418,93 @@ describe('核心算法与课程包规范单测', () => {
       },
     });
     expect(parsedV2Backup.settings_safe?.v2_preferences).toBeDefined();
+  });
+
+  it('章节顺序校准：规范化、移动、拖拽、目录文本模糊匹配与 AI 回复解析正常工作', () => {
+    const mockChapters = [
+      {
+        chapter_no: 1,
+        title: '行列式',
+        subtitle: '二阶三阶行列式与克拉默法则',
+        key_points_summary: '行列式性质、展开定理',
+      },
+      {
+        chapter_no: 2,
+        title: '矩阵及其运算',
+        subtitle: '逆矩阵、初等变换与矩阵的秩',
+        key_points_summary: '矩阵乘法、伴随矩阵',
+      },
+      {
+        chapter_no: 3,
+        title: '向量组的线性相关性',
+        subtitle: '线性表示、极大无关组与向量空间',
+        key_points_summary: '线性无关判定',
+      },
+      {
+        chapter_no: 4,
+        title: '线性方程组',
+        subtitle: '齐次与非齐次方程组解的结构',
+        key_points_summary: '基础解系、通解',
+      },
+    ];
+
+    // 1. 规范化：过滤无效/重复章节号，未列出的自动按升序追加到末尾
+    expect(normalizeChapterOrder(mockChapters, [])).toEqual([1, 2, 3, 4]);
+    expect(normalizeChapterOrder(mockChapters, [3, 1, 99, 3])).toEqual([3, 1, 2, 4]);
+    expect(isCustomChapterOrderActive(mockChapters, [1, 2, 3, 4])).toBe(false);
+    expect(isCustomChapterOrderActive(mockChapters, [3, 1, 2, 4])).toBe(true);
+
+    // 2. 排序、上移/下移与拖拽重排
+    const sorted = sortChaptersByOrder(mockChapters, [4, 2, 1, 3]);
+    expect(sorted.map((c) => c.chapter_no)).toEqual([4, 2, 1, 3]);
+    expect(compareChapterNo(4, 1, [4, 2, 1, 3])).toBeLessThan(0);
+    expect(moveChapterInOrder([1, 2, 3, 4], 3, 'up')).toEqual([1, 3, 2, 4]);
+    expect(moveChapterInOrder([1, 2, 3, 4], 1, 'up')).toEqual([1, 2, 3, 4]);
+    expect(reorderChapterList([1, 2, 3, 4], 3, 0)).toEqual([4, 1, 2, 3]);
+
+    // 3. 教材目录文本模糊匹配（含页码、英文/第X章前缀、二级小节干扰行）
+    const tocText = [
+      '目录',
+      '第1章 矩阵及其运算 ........ 1',
+      '1.1 矩阵的概念 2',
+      '1.2 逆矩阵与初等变换 15',
+      '第2章 线性方程组 ........ 48',
+      '第3章 行列式 ........ 76',
+      '第4章 向量组的线性相关性 ........ 102',
+    ].join('\n');
+    const matched = matchTocTextToChapterOrder(tocText, mockChapters);
+    expect(matched.matchedCount).toBe(4);
+    expect(matched.suggestedOrder).toEqual([2, 4, 1, 3]);
+
+    // 4. AI 校准提示词与多格式容错解析
+    const prompt = buildChapterCalibrationPrompt({
+      courseName: '线性代数',
+      chapters: mockChapters,
+      attachedFileName: '新版教材目录.png',
+    });
+    expect(prompt).toContain('chapter_no: 2 | 标题: 矩阵及其运算');
+    expect(prompt).toContain('新版教材目录.png');
+
+    const jsonRes = parseAiChapterOrderResponse(
+      '根据你的新版教材目录：\n```json\n{"chapter_order":[2,4,1,3],"note":"先讲矩阵再讲行列式"}\n```',
+      mockChapters,
+    );
+    expect(jsonRes.mode).toBe('json');
+    expect(jsonRes.order).toEqual([2, 4, 1, 3]);
+    expect(jsonRes.note).toBe('先讲矩阵再讲行列式');
+
+    const arrRes = parseAiChapterOrderResponse('[4, 3, 2, 1]', mockChapters);
+    expect(arrRes.mode).toBe('json');
+    expect(arrRes.order).toEqual([4, 3, 2, 1]);
+
+    const listRes = parseAiChapterOrderResponse('3 -> 2 -> 4 -> 1', mockChapters);
+    expect(listRes.mode).toBe('number_list');
+    expect(listRes.order).toEqual([3, 2, 4, 1]);
+
+    const textFallbackRes = parseAiChapterOrderResponse(tocText, mockChapters);
+    expect(textFallbackRes.mode).toBe('text_match');
+    expect(textFallbackRes.order).toEqual([2, 4, 1, 3]);
+
+    expect(() => parseAiChapterOrderResponse('   ', mockChapters)).toThrow();
   });
 });
