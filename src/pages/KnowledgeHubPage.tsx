@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   ChevronDown,
@@ -14,6 +14,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
+import { AiKnowledgeDraftPanel } from '@/components/knowledge/AiKnowledgeDraftPanel';
 import { KnowledgeNoteEditor } from '@/components/knowledge/KnowledgeNoteEditor';
 import { RichText } from '@/components/math/RichText';
 import {
@@ -63,6 +64,12 @@ export function KnowledgeHubPage() {
   >(null);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [showDeletedDrawer, setShowDeletedDrawer] = useState(false);
+  const [aiDraftPanelOpen, setAiDraftPanelOpen] = useState(false);
+  const [aiDraftPreset, setAiDraftPreset] = useState<{
+    chapterNo?: number;
+    knowledgePoint?: string;
+  }>({});
+  const aiPanelAnchorRef = useRef<HTMLDivElement | null>(null);
 
   const activeCourse = useLiveQuery(
     () => (activeCourseId ? db.courses.get(activeCourseId) : undefined),
@@ -112,6 +119,8 @@ export function KnowledgeHubPage() {
     setEditingTarget(null);
     setShowExportMenu(false);
     setShowDeletedDrawer(false);
+    setAiDraftPanelOpen(false);
+    setAiDraftPreset({});
   }, [activeCourseId]);
 
   const orderedChapters = useMemo(
@@ -324,6 +333,14 @@ export function KnowledgeHubPage() {
 
   const defaultChapterNo = orderedChapters[0]?.chapter_no ?? cards[0]?.chapter_no ?? 1;
 
+  const openAiDraftFor = (chapterNo?: number, knowledgePoint = '') => {
+    setAiDraftPreset({ chapterNo, knowledgePoint });
+    setAiDraftPanelOpen(true);
+    window.requestAnimationFrame(() => {
+      aiPanelAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex items-center gap-2 rounded-3xl bg-white p-2.5 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
@@ -390,6 +407,25 @@ export function KnowledgeHubPage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (aiDraftPanelOpen) {
+                      setAiDraftPanelOpen(false);
+                    } else {
+                      openAiDraftFor(defaultChapterNo, '');
+                    }
+                  }}
+                  disabled={!activeCourseId}
+                  className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold transition disabled:opacity-50 ${
+                    aiDraftPanelOpen
+                      ? 'bg-indigo-600 text-white'
+                      : 'bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-xs hover:from-indigo-700 hover:to-blue-700'
+                  }`}
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {aiDraftPanelOpen ? '收起 AI 草稿工作台' : '真题提炼 AI 草稿'}
+                </button>
                 <button
                   type="button"
                   onClick={() =>
@@ -488,6 +524,28 @@ export function KnowledgeHubPage() {
             )}
           </div>
 
+          <div ref={aiPanelAnchorRef} className="scroll-mt-4">
+            {aiDraftPanelOpen && activeCourseId && (
+              <AiKnowledgeDraftPanel
+                courseId={activeCourseId}
+                courseName={activeCourse?.name || '期末复习'}
+                chapters={chapters}
+                questions={questions}
+                cards={cards}
+                personalNotes={activePersonalNotes}
+                attemptsDesc={attemptsDesc}
+                chapterOrder={coursePrefs.chapter_order}
+                initialChapterNo={aiDraftPreset.chapterNo}
+                initialKnowledgePoint={aiDraftPreset.knowledgePoint ?? ''}
+                onSaved={(saved) => {
+                  setAiDraftPanelOpen(false);
+                  showToast(`已保存 AI 提炼笔记「${saved.title}」`, 'success');
+                }}
+                onClose={() => setAiDraftPanelOpen(false)}
+              />
+            )}
+          </div>
+
           {/* 章节卡片列表 */}
           {groupedSections.map((group) => (
             <section key={group.chapterNo} className="space-y-3">
@@ -501,6 +559,14 @@ export function KnowledgeHubPage() {
                     {group.cardEntries.length} 张速查卡
                     {group.customNotes.length > 0 ? ` + ${group.customNotes.length} 篇个人笔记` : ''}
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => openAiDraftFor(group.chapterNo, '')}
+                    className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-50"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    AI 提炼本章
+                  </button>
                   <button
                     type="button"
                     onClick={() =>
@@ -554,6 +620,20 @@ export function KnowledgeHubPage() {
                         </div>
 
                         <div className="flex shrink-0 flex-wrap items-center gap-1">
+                          <button
+                            type="button"
+                            title="按本小节提取真题跳 AI 提炼草稿"
+                            onClick={() =>
+                              openAiDraftFor(
+                                card.chapter_no,
+                                note?.knowledge_point || card.knowledge_point,
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50/70 px-2 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100"
+                          >
+                            <Sparkles className="h-3 w-3" />
+                            AI 提炼
+                          </button>
                           {note ? (
                             <>
                               <button
@@ -778,6 +858,17 @@ export function KnowledgeHubPage() {
                         </div>
 
                         <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            title="按本小节提取真题跳 AI 提炼草稿"
+                            onClick={() =>
+                              openAiDraftFor(note.chapter_no, note.knowledge_point)
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50/70 px-2 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100"
+                          >
+                            <Sparkles className="h-3 w-3" />
+                            AI 提炼
+                          </button>
                           <button
                             type="button"
                             onClick={() => setEditingTarget({ kind: 'note', note })}
