@@ -7,3 +7,4 @@ export * from './plan-detector';
 export * from './rich-text';
 export * from './study-scheduler';
 export * from './chapter-order';
+export * from './knowledge-notes';

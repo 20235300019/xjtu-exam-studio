@@ -3,14 +3,21 @@ import path from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import {
+  aggregateCourseKnowledgeSections,
   applyCustomQuestionCount,
+  buildCardNoteId,
   buildChapterCalibrationPrompt,
+  buildCourseKnowledgeMarkdown,
+  buildCourseMarkdownFileName,
+  buildKnowledgeDraftPrompt,
   buildNextWeekSpreadUpdates,
   buildWeekendMergedList,
+  cleanPastedMarkdownDraft,
   compareChapterNo,
   computeCoursePressureStats,
   computeMistakeSeverity,
   computeNextReviewSchedule,
+  convertCardToInitialMarkdown,
   detectPlanFromFilename,
   filterItemsByEnergyTier,
   filterQuestionsByLearnedChapters,
@@ -18,6 +25,7 @@ import {
   generateCustomPaper,
   isCustomChapterOrderActive,
   matchTocTextToChapterOrder,
+  mergeKnowledgeNotesStores,
   moveChapterInOrder,
   normalizeChapterOrder,
   parseAiChapterOrderResponse,
@@ -25,6 +33,7 @@ import {
   reorderChapterList,
   resolveAllowedChapterSet,
   resolveTargetWeekendPlanId,
+  selectRepresentativeQuestionsForKnowledge,
   sortChaptersByOrder,
 } from '@/core';
 import { DEMO_COURSE_PACK } from '@/services/demo-pack';
@@ -33,7 +42,12 @@ import { formatBytes } from '@/services/materials-client';
 import {
   BackupBundleSchema,
   CoursePackBundleSchema,
+  KnowledgeNotesStoreSchema,
+  type AttemptRecord,
+  type ChapterRecord,
   type InstalledCourseRecord,
+  type KnowledgeCardRecord,
+  type PersonalKnowledgeNote,
   type QuestionRecord,
   type StudyPlanRecord,
 } from '@/types';
@@ -523,5 +537,298 @@ describe('核心算法与课程包规范单测', () => {
       () => 0.5,
     );
     expect(orderedPaper.questions.map((q) => q.chapter_no)).toEqual([3, 1, 2]);
+  });
+
+  it('个人知识点 Markdown 笔记重构、限题提炼提示词、无冲突合并与 .md 导出正常工作', () => {
+    // 1. RichText markdown 模式渲染标题/列表/引用/分隔线与 KaTeX，且默认模式保持原输出
+    const mdSample = [
+      '## 核心公式',
+      '- 结论：$|kA| = k^n |A|$',
+      '1. 第一步提取公因子',
+      '> 注意阶数 $n$',
+      '---',
+      '正文换行',
+    ].join('\n');
+    const defaultHtml = renderRichTextToHtml(mdSample);
+    expect(defaultHtml).not.toContain('<h3');
+    expect(defaultHtml).toContain('<br/>');
+
+    const mdHtml = renderRichTextToHtml(mdSample, { markdown: true });
+    expect(mdHtml).toContain('<h3');
+    expect(mdHtml).toContain('<ul');
+    expect(mdHtml).toContain('<ol');
+    expect(mdHtml).toContain('<blockquote');
+    expect(mdHtml).toContain('<hr');
+    expect(mdHtml).toContain('katex');
+
+    // 2. 清理外部 AI 贴回的最外层 ```markdown 围栏，同时保留内部嵌套代码块
+    const wrappedMd = [
+      '```markdown',
+      '## 指针与数组',
+      '行内公式 $O(n)$',
+      '```c',
+      'int *p = a;',
+      '```',
+      '```',
+    ].join('\n');
+    const cleanedMd = cleanPastedMarkdownDraft(wrappedMd);
+    expect(cleanedMd.startsWith('## 指针与数组')).toBe(true);
+    expect(cleanedMd).toContain('```c\nint *p = a;\n```');
+    expect(cleanedMd.endsWith('```')).toBe(true);
+
+    // 单独的代码块不应被误剥离
+    const singleCodeBlock = '```c\nint x = 1;\n```';
+    expect(cleanPastedMarkdownDraft(singleCodeBlock)).toBe(singleCodeBlock);
+
+    // 3. 聚合课程章节与小节（按自定义 chapterOrder 排序并含错题统计）
+    const mockChapters: ChapterRecord[] = [
+      {
+        key: 'c::1',
+        course_id: 'c',
+        chapter_no: 1,
+        title: '行列式',
+        subtitle: '',
+        exam_weight: 3,
+        planned_weeks: '',
+        key_points_summary: '',
+      },
+      {
+        key: 'c::2',
+        course_id: 'c',
+        chapter_no: 2,
+        title: '矩阵',
+        subtitle: '',
+        exam_weight: 4,
+        planned_weeks: '',
+        key_points_summary: '',
+      },
+    ];
+    const mockQuestions: QuestionRecord[] = [
+      {
+        ...DEMO_COURSE_PACK.questions[0],
+        id: 'Q-1',
+        course_id: 'c',
+        chapter_no: 1,
+        knowledge_point: '行列式性质',
+        q_type: 'choice',
+        frequency: 2,
+        analysis: '短解析',
+      },
+      {
+        ...DEMO_COURSE_PACK.questions[0],
+        id: 'Q-2',
+        course_id: 'c',
+        chapter_no: 1,
+        knowledge_point: '行列式性质',
+        q_type: 'calc',
+        frequency: 5,
+        analysis: '这是一个非常详细的完整解析，包含每一步行列式性质化简和初等行变换说明。',
+      },
+      {
+        ...DEMO_COURSE_PACK.questions[0],
+        id: 'Q-3',
+        course_id: 'c',
+        chapter_no: 1,
+        knowledge_point: '行列式性质',
+        q_type: 'proof',
+        frequency: 4,
+        analysis: '详细证明步骤说明与数学归纳法推导。',
+      },
+      {
+        ...DEMO_COURSE_PACK.questions[0],
+        id: 'Q-4',
+        course_id: 'c',
+        chapter_no: 2,
+        knowledge_point: '逆矩阵',
+        q_type: 'calc',
+        frequency: 5,
+        analysis: '伴随矩阵求逆法与初等变换法对照。',
+      },
+    ];
+    const mockCards: KnowledgeCardRecord[] = [
+      {
+        id: 'CARD-1',
+        course_id: 'c',
+        chapter_no: 1,
+        knowledge_point: '行列式性质',
+        title: '行列式性质速查',
+        core_formulas: '$|kA| = k^n |A|$',
+        pitfalls: '漏写 $n$ 次方',
+        templates: '先提公因子再化上三角',
+      },
+      {
+        id: 'CARD-2',
+        course_id: 'c',
+        chapter_no: 2,
+        knowledge_point: '逆矩阵',
+        title: '逆矩阵速查',
+        core_formulas: '$A^{-1} = \\frac{1}{|A|}A^*$',
+        pitfalls: '伴随矩阵要转置',
+        templates: '$(A|E) \\to (E|A^{-1})$',
+      },
+    ];
+    const mockAttemptsDesc: AttemptRecord[] = [
+      {
+        id: 'att-q1',
+        question_id: 'Q-1',
+        course_id: 'c',
+        plan_id: null,
+        attempt_date: '2026-12-05',
+        result: 'wrong',
+        score_ratio: 0,
+        error_tags: ['性质混淆'],
+        feedback: '',
+        user_answer_summary: '',
+        pdf_ref: '',
+        created_at: '2026-12-05T10:00:00Z',
+        updated_at: '2026-12-05T10:00:00Z',
+      },
+    ];
+    const card1Note: PersonalKnowledgeNote = {
+      id: buildCardNoteId('c', 'CARD-1'),
+      course_id: 'c',
+      chapter_no: 1,
+      knowledge_point: '行列式性质',
+      card_id: 'CARD-1',
+      title: '我的行列式重构笔记',
+      content: '## 个人精简口诀\n\n每行提一次 $k$，总共提 $k^n$。',
+      source: 'ai_draft',
+      created_at: '2026-12-06T08:00:00Z',
+      updated_at: '2026-12-06T08:00:00Z',
+      deleted_at: null,
+    };
+
+    const aggregated = aggregateCourseKnowledgeSections({
+      chapters: mockChapters,
+      questions: mockQuestions,
+      cards: mockCards,
+      personalNotes: [card1Note],
+      attemptsDesc: mockAttemptsDesc,
+      chapterOrder: [2, 1],
+    });
+    expect(aggregated.map((c) => c.chapter_no)).toEqual([2, 1]);
+    expect(aggregated[1].mistake_questions).toBe(1);
+    expect(aggregated[1].sections[0].has_personal_note).toBe(true);
+
+    // 4. 按小节限题提取代表性真题（严格限制 1~15 题、优先错题与高频完整解析、兼顾多样性）
+    const manySameSection: QuestionRecord[] = Array.from({ length: 20 }, (_, i) => ({
+      ...mockQuestions[1],
+      id: `MANY-${i + 1}`,
+      q_type: i % 3 === 0 ? 'choice' : i % 3 === 1 ? 'fill' : 'calc',
+      frequency: (i % 5) + 1,
+    }));
+    manySameSection[18] = {
+      ...manySameSection[18],
+      id: 'Q-MISTAKE-TARGET',
+      frequency: 2,
+    };
+    const pickedLimit = selectRepresentativeQuestionsForKnowledge({
+      questions: manySameSection,
+      chapterNo: 1,
+      knowledgePoint: '行列式性质',
+      maxCount: 25, // 超出上限应被限制为 15
+      attemptsDesc: [
+        {
+          ...mockAttemptsDesc[0],
+          question_id: 'Q-MISTAKE-TARGET',
+        },
+      ],
+    });
+    expect(pickedLimit.cappedMax).toBe(15);
+    expect(pickedLimit.selected).toHaveLength(15);
+    expect(pickedLimit.selected[0].id).toBe('Q-MISTAKE-TARGET');
+    expect(pickedLimit.mistakeIncludedCount).toBe(1);
+
+    // 5. 提示词拼装包含目标小节、真题原解析与 KaTeX 约束
+    const draftPrompt = buildKnowledgeDraftPrompt({
+      courseName: '线性代数',
+      chapterNo: 1,
+      chapterTitle: '行列式',
+      knowledgePoint: '行列式性质',
+      questions: pickedLimit.selected.slice(0, 3),
+      existingCard: mockCards[0],
+      extraInstruction: '压缩为一页速记版',
+    });
+    expect(draftPrompt).toContain('第 1 章 · 行列式 / 小节考点：行列式性质');
+    expect(draftPrompt).toContain('Q-MISTAKE-TARGET');
+    expect(draftPrompt).toContain('压缩为一页速记版');
+    expect(draftPrompt).toContain('原核心公式');
+
+    // 6. 个人笔记存储按 updated_at 无冲突合并并保留 deleted_at 软删除墓碑
+    const localStore = KnowledgeNotesStoreSchema.parse({
+      notes: {
+        [card1Note.id]: card1Note,
+        'kpn-custom': {
+          id: 'kpn-custom',
+          course_id: 'c',
+          chapter_no: 2,
+          knowledge_point: '逆矩阵',
+          card_id: null,
+          title: '自定义小节笔记',
+          content: '旧版内容',
+          source: 'manual',
+          created_at: '2026-12-06T07:00:00Z',
+          updated_at: '2026-12-06T07:00:00Z',
+          deleted_at: null,
+        },
+      },
+      updated_at: '2026-12-06T08:00:00Z',
+    });
+    const remoteStore = KnowledgeNotesStoreSchema.parse({
+      notes: {
+        [card1Note.id]: {
+          ...card1Note,
+          updated_at: '2026-12-06T09:00:00Z',
+          deleted_at: '2026-12-06T09:00:00Z', // 远端较新且软删除
+        },
+        'kpn-custom': {
+          id: 'kpn-custom',
+          course_id: 'c',
+          chapter_no: 2,
+          knowledge_point: '逆矩阵',
+          card_id: null,
+          title: '自定义小节笔记',
+          content: '新版内容',
+          source: 'manual',
+          created_at: '2026-12-06T07:00:00Z',
+          updated_at: '2026-12-06T06:00:00Z', // 远端较旧，不应覆盖本地
+          deleted_at: null,
+        },
+      },
+      updated_at: '2026-12-06T09:00:00Z',
+    });
+    const { merged, mergedCount } = mergeKnowledgeNotesStores(localStore, remoteStore);
+    expect(mergedCount).toBe(1);
+    expect(merged.notes[card1Note.id].deleted_at).toBe('2026-12-06T09:00:00Z');
+    expect(merged.notes['kpn-custom'].content).toBe('旧版内容');
+
+    // 7. 课程 Markdown 导出按 chapterOrder 排序并支持仅导出个人笔记
+    expect(convertCardToInitialMarkdown(mockCards[0])).toContain('## 核心公式与定理');
+    expect(buildCourseMarkdownFileName('线性代数', '2026-12-06')).toBe(
+      '线性代数_知识点笔记_2026-12-06.md',
+    );
+    const fullMd = buildCourseKnowledgeMarkdown({
+      courseName: '线性代数',
+      chapters: mockChapters,
+      cards: mockCards,
+      personalNotes: [card1Note],
+      chapterOrder: [2, 1],
+      includeOriginalCards: true,
+      exportedAt: '2026-12-06T12:00:00Z',
+    });
+    expect(fullMd.indexOf('## 第 2 章 · 矩阵')).toBeLessThan(fullMd.indexOf('## 第 1 章 · 行列式'));
+    expect(fullMd).toContain('我的行列式重构笔记');
+    expect(fullMd).toContain('逆矩阵速查');
+
+    const onlyPersonalMd = buildCourseKnowledgeMarkdown({
+      courseName: '线性代数',
+      chapters: mockChapters,
+      cards: mockCards,
+      personalNotes: [card1Note],
+      chapterOrder: [2, 1],
+      includeOriginalCards: false,
+    });
+    expect(onlyPersonalMd).toContain('我的行列式重构笔记');
+    expect(onlyPersonalMd).not.toContain('逆矩阵速查');
   });
 });

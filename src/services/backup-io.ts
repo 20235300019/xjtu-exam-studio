@@ -1,16 +1,20 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { mergeKnowledgeNotesStores } from '@/core/knowledge-notes';
 import { computeNextReviewSchedule } from '@/core/spaced-review';
 import {
   db,
   getDeviceId,
+  loadKnowledgeNotesStore,
   loadScheduleProfile,
   loadV2Preferences,
   nowIso,
+  saveKnowledgeNotesStore,
   saveScheduleProfile,
   saveV2Preferences,
 } from '@/storage';
 import {
   BackupBundleSchema,
+  KnowledgeNotesStoreSchema,
   V2UserPreferencesSchema,
   type BackupBundle,
   type ReviewScheduleRecord,
@@ -24,6 +28,7 @@ export interface MergeBackupResult {
   planProgressMerged: number;
   deferredTasksMerged: number;
   scheduleImported: boolean;
+  knowledgeNotesMerged: number;
 }
 
 /** 导出当前设备全部个人学习进度为 .examhub-backup (ZIP)（默认脱敏不含 API Key/密码） */
@@ -44,6 +49,7 @@ export async function exportPersonalBackupToBlob(): Promise<{
     deferredTasks,
     scheduleProfile,
     v2Preferences,
+    knowledgeNotesStore,
   ] = await Promise.all([
     getDeviceId(),
     db.courses.toArray(),
@@ -56,6 +62,7 @@ export async function exportPersonalBackupToBlob(): Promise<{
     db.deferred_tasks.toArray(),
     loadScheduleProfile(),
     loadV2Preferences(),
+    loadKnowledgeNotesStore(),
   ]);
 
   const exportedAt = nowIso();
@@ -74,7 +81,10 @@ export async function exportPersonalBackupToBlob(): Promise<{
     review_schedules: reviewSchedules,
     deferred_tasks: deferredTasks,
     schedule_profile: scheduleProfile,
-    settings_safe: { v2_preferences: v2Preferences },
+    settings_safe: {
+      v2_preferences: v2Preferences,
+      knowledge_notes: knowledgeNotesStore,
+    },
   };
 
   const files: Record<string, Uint8Array> = {
@@ -157,6 +167,7 @@ export async function mergeBackupBundle(bundle: BackupBundle): Promise<MergeBack
   let planProgressMerged = 0;
   let deferredTasksMerged = 0;
   let scheduleImported = false;
+  let knowledgeNotesMerged = 0;
 
   await db.transaction(
     'rw',
@@ -285,6 +296,22 @@ export async function mergeBackupBundle(bundle: BackupBundle): Promise<MergeBack
     }
   }
 
+  const rawKnowledgeNotes = bundle.settings_safe?.knowledge_notes;
+  if (rawKnowledgeNotes) {
+    const parsedNotes = KnowledgeNotesStoreSchema.safeParse(rawKnowledgeNotes);
+    if (parsedNotes.success) {
+      const localNotes = await loadKnowledgeNotesStore();
+      const { merged, mergedCount } = mergeKnowledgeNotesStores(localNotes, parsedNotes.data);
+      if (mergedCount > 0) {
+        await saveKnowledgeNotesStore({
+          ...merged,
+          updated_at: merged.updated_at || nowIso(),
+        });
+        knowledgeNotesMerged = mergedCount;
+      }
+    }
+  }
+
   return {
     attemptsAdded,
     favoritesMerged,
@@ -293,6 +320,7 @@ export async function mergeBackupBundle(bundle: BackupBundle): Promise<MergeBack
     planProgressMerged,
     deferredTasksMerged,
     scheduleImported,
+    knowledgeNotesMerged,
   };
 }
 

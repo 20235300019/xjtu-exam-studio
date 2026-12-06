@@ -186,8 +186,10 @@ export function LibrarySettingsPage() {
     setBusy(true);
     try {
       const res = await importBackupFromFile(file);
+      const knowledgeNotePart =
+        res.knowledgeNotesMerged > 0 ? `、${res.knowledgeNotesMerged} 条知识点笔记` : '';
       showToast(
-        `进度合并完成：新增 ${res.attemptsAdded} 条作答、${res.favoritesMerged} 收藏、${res.qaNotesAdded} 条 AI 笔记、${res.planProgressMerged} 项计划${res.scheduleImported ? ' + 课表排班' : ''}`,
+        `进度合并完成：新增 ${res.attemptsAdded} 条作答、${res.favoritesMerged} 收藏、${res.qaNotesAdded} 条 AI 笔记${knowledgeNotePart}、${res.planProgressMerged} 项计划${res.scheduleImported ? ' + 课表排班' : ''}`,
         'success',
       );
     } catch (err) {
