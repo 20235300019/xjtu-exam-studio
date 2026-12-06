@@ -1,6 +1,8 @@
+import { flushSync } from 'react-dom';
 import katexCssText from 'katex/dist/katex.min.css?raw';
 import type { ExportScope } from '@/core/study-scheduler';
 import { renderRichTextToHtml } from '@/core/rich-text';
+import { detectPlatform } from '@/storage/platform';
 import { useAppStore } from '@/stores/useAppStore';
 import type { InstalledCourseRecord, QuestionRecord, SectionTag } from '@/types';
 
@@ -399,15 +401,50 @@ export function buildOfflinePrintableHtml(opts: PrintablePaperOptions): string {
 }
 
 /**
- * 唤起当前页原生矢量打印（写入打印状态 → 顶层 PrintPaperOverlay 渲染并调用 window.print()）
- * 适配 iPadOS 16+ Standalone PWA，不再创建隐藏 iframe、不弹窗、不降级下载 HTML
+ * 唤起当前页 A4 矢量打印预览并同步触发 window.print()：
+ * - 通过 flushSync 在用户点击手势同一同步栈内挂载打印 DOM，避免 iPadOS Safari 丢失用户手势拦截打印
+ * - 若在 iPadOS 主屏幕独立 App 中系统仍静默拦截 window.print()，页面直接停留在可整页截屏/分享的清晰 A4 预览页，绝不出现“点了没反应”
  */
 export function openOfflinePrintPaper(opts: PrintablePaperOptions): boolean {
-  useAppStore.getState().setPrintPaperOptions(opts);
+  const store = useAppStore.getState();
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    store.setPrintPaperOptions(opts);
+    return true;
+  }
+
+  const prevTitle = document.title;
+  document.title = buildPaperFileName(opts);
+
+  try {
+    flushSync(() => {
+      store.setPrintBlockedHint(false);
+      store.setPrintPaperOptions(opts);
+    });
+  } catch {
+    store.setPrintBlockedHint(false);
+    store.setPrintPaperOptions(opts);
+  }
+
+  const { isIOS, isStandalonePWA } = detectPlatform();
+  const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  try {
+    window.print();
+  } catch {
+    document.title = prevTitle;
+    store.setPrintBlockedHint(true);
+    return false;
+  }
+  const elapsed = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
+
+  // iPadOS 主屏幕独立 PWA 下系统常静默吞掉 window.print()（耗时 < 80ms 且无弹窗），自动展示清晰指引条
+  if (isIOS && isStandalonePWA && elapsed < 80) {
+    store.setPrintBlockedHint(true);
+  }
+
   return true;
 }
 
-/** 导出独立离线 HTML 试卷文件（100% 不依赖弹窗权限，随时离线打开或打印） */
+/** 导出独立离线 HTML 试卷文件（延迟释放 Blob URL，避免 iPadOS Safari/PWA 下载中断） */
 export function downloadStandaloneHtmlPaper(opts: PrintablePaperOptions): void {
   const html = buildOfflinePrintableHtml(opts);
   const fileName = buildPaperFileName(opts);
@@ -416,6 +453,38 @@ export function downloadStandaloneHtmlPaper(opts: PrintablePaperOptions): void {
   const a = document.createElement('a');
   a.href = url;
   a.download = `${fileName}.html`;
+  a.style.display = 'none';
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(url);
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+/** 优先调起系统原生文件分享（适配 iPadOS Standalone PWA 存到文件 / 用 Safari 打开），不支持时降级下载 HTML */
+export async function shareOrDownloadHtmlPaper(
+  opts: PrintablePaperOptions,
+): Promise<'shared' | 'downloaded' | 'cancelled'> {
+  const html = buildOfflinePrintableHtml(opts);
+  const fileName = `${buildPaperFileName(opts)}.html`;
+
+  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof File !== 'undefined') {
+    try {
+      const file = new File([html], fileName, { type: 'text/html;charset=utf-8' });
+      const shareData: ShareData = {
+        title: opts.title,
+        files: [file],
+      };
+      if (!navigator.canShare || navigator.canShare(shareData)) {
+        await navigator.share(shareData);
+        return 'shared';
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        return 'cancelled';
+      }
+    }
+  }
+
+  downloadStandaloneHtmlPaper(opts);
+  return 'downloaded';
 }

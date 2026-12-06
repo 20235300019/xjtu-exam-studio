@@ -42,8 +42,8 @@ import {
   type PendingAiAskDraft,
 } from '@/services/gemini-collab';
 import {
-  downloadStandaloneHtmlPaper,
   openOfflinePrintPaper,
+  shareOrDownloadHtmlPaper,
   type PrintablePaperOptions,
 } from '@/services/pdf-exporter';
 import {
@@ -462,13 +462,15 @@ export function DailyPracticePage() {
       })),
     };
     if (asHtml) {
-      downloadStandaloneHtmlPaper(opts);
-      showToast(
-        exportScope === 'handwrite_only'
-          ? `已下载仅含填空与大题的离线 HTML 练习卷（${selectedItems.length}/${visibleList.length} 题）`
-          : '已下载独立离线 HTML 练习卷',
-        'success',
-      );
+      void shareOrDownloadHtmlPaper(opts).then((res) => {
+        if (res === 'cancelled') return;
+        showToast(
+          exportScope === 'handwrite_only'
+            ? `已导出仅含填空与大题的离线 HTML 练习卷（${selectedItems.length}/${visibleList.length} 题）`
+            : '已导出独立离线 HTML 练习卷',
+          'success',
+        );
+      });
     } else {
       openOfflinePrintPaper(opts);
     }

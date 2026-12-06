@@ -32,6 +32,7 @@ interface AppStoreState {
   isOnline: boolean;
   aiAskRequest: AiAskRequest | null;
   printPaperOptions: PrintablePaperOptions | null;
+  printBlockedHint: boolean;
   setActiveView: (view: NavView) => void;
   setActiveCourseId: (courseId: string) => void;
   setSelectedPlanId: (planId: string) => void;
@@ -39,6 +40,7 @@ interface AppStoreState {
   openAskAi: (req: AiAskRequest) => void;
   closeAskAi: () => void;
   setPrintPaperOptions: (opts: PrintablePaperOptions | null) => void;
+  setPrintBlockedHint: (blocked: boolean) => void;
   showToast: (message: string, tone?: ToastState['tone']) => void;
   clearToast: () => void;
   setOnline: (online: boolean) => void;
@@ -54,6 +56,7 @@ export const useAppStore = create<AppStoreState>((set) => ({
   isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
   aiAskRequest: null,
   printPaperOptions: null,
+  printBlockedHint: false,
 
   setActiveView: (activeView) => set({ activeView }),
   setActiveCourseId: (activeCourseId) => set({ activeCourseId }),
@@ -62,7 +65,12 @@ export const useAppStore = create<AppStoreState>((set) => ({
     set({ activeCourseId: courseId, selectedPlanId: planId, activeView: 'daily' }),
   openAskAi: (aiAskRequest) => set({ aiAskRequest }),
   closeAskAi: () => set({ aiAskRequest: null }),
-  setPrintPaperOptions: (printPaperOptions) => set({ printPaperOptions }),
+  setPrintPaperOptions: (printPaperOptions) =>
+    set((state) => ({
+      printPaperOptions,
+      printBlockedHint: printPaperOptions ? state.printBlockedHint : false,
+    })),
+  setPrintBlockedHint: (printBlockedHint) => set({ printBlockedHint }),
   showToast: (message, tone = 'info') => {
     if (toastTimer) clearTimeout(toastTimer);
     set({ toast: { message, tone } });
