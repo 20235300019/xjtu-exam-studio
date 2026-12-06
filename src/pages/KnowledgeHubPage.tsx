@@ -1,20 +1,60 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Lightbulb, Sparkles, Trash2 } from 'lucide-react';
+import { compareChapterNo } from '@/core';
 import { RichText } from '@/components/math/RichText';
-import { db, nowIso } from '@/storage';
+import { db, getCourseStudyPrefs, loadV2Preferences, nowIso } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
+import { DEFAULT_V2_USER_PREFERENCES, type KnowledgeCardRecord } from '@/types';
 
 export function KnowledgeHubPage() {
   const { activeCourseId, showToast, openAskAi } = useAppStore();
   const [tab, setTab] = useState<'cards' | 'qa'>('cards');
   const [qaQuery, setQaQuery] = useState('');
 
+  const chapters = useLiveQuery(
+    () => (activeCourseId ? db.chapters.where('course_id').equals(activeCourseId).sortBy('chapter_no') : []),
+    [activeCourseId],
+    [],
+  );
   const cards = useLiveQuery(
     () => (activeCourseId ? db.knowledge_cards.where('course_id').equals(activeCourseId).sortBy('chapter_no') : []),
     [activeCourseId],
     [],
   );
+  const v2Preferences = useLiveQuery(
+    () => loadV2Preferences(),
+    [],
+    DEFAULT_V2_USER_PREFERENCES,
+  );
+  const coursePrefs = getCourseStudyPrefs(v2Preferences, activeCourseId);
+
+  const groupedCardSections = useMemo(() => {
+    const chTitleMap = new Map(chapters.map((c) => [c.chapter_no, c.title]));
+    const sorted = [...cards].sort((a, b) => {
+      if (a.chapter_no !== b.chapter_no) {
+        return compareChapterNo(a.chapter_no, b.chapter_no, coursePrefs.chapter_order);
+      }
+      return a.id.localeCompare(b.id);
+    });
+
+    const groups: Array<{ chapterNo: number; chapterTitle: string; items: KnowledgeCardRecord[] }> = [];
+    const groupByNo = new Map<number, (typeof groups)[number]>();
+    for (const card of sorted) {
+      let g = groupByNo.get(card.chapter_no);
+      if (!g) {
+        g = {
+          chapterNo: card.chapter_no,
+          chapterTitle: chTitleMap.get(card.chapter_no) ?? '',
+          items: [],
+        };
+        groupByNo.set(card.chapter_no, g);
+        groups.push(g);
+      }
+      g.items.push(card);
+    }
+    return groups;
+  }, [cards, chapters, coursePrefs.chapter_order]);
   const qaNotes = useLiveQuery(
     async () => {
       if (!activeCourseId) return [];
@@ -61,40 +101,55 @@ export function KnowledgeHubPage() {
       </div>
 
       {tab === 'cards' ? (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {cards.map((c) => (
-            <article
-              key={c.id}
-              className="space-y-3 rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)]"
-            >
-              <div>
-                <span className="rounded-md bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-700">
-                  第 {c.chapter_no} 章 · {c.knowledge_point}
+        <div className="space-y-6">
+          {groupedCardSections.map((group) => (
+            <section key={group.chapterNo} className="space-y-3">
+              <div className="flex items-center justify-between gap-2 px-1">
+                <h2 className="text-sm font-bold text-slate-800">
+                  第 {group.chapterNo} 章
+                  {group.chapterTitle ? ` · ${group.chapterTitle}` : ''}
+                </h2>
+                <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-slate-500 shadow-2xs">
+                  {group.items.length} 张速查卡
                 </span>
-                <h3 className="mt-2 text-base font-bold text-slate-900">{c.title}</h3>
               </div>
-              {c.core_formulas && (
-                <div className="rounded-xl bg-slate-50 p-3 text-sm">
-                  <div className="mb-1 text-xs font-bold text-slate-500">核心公式与定理</div>
-                  <RichText text={c.core_formulas} />
-                </div>
-              )}
-              {c.pitfalls && (
-                <div className="rounded-xl bg-amber-50/70 p-3 text-sm">
-                  <div className="mb-1 text-xs font-bold text-amber-800">高频易错坑点</div>
-                  <RichText text={c.pitfalls} className="text-amber-950" />
-                </div>
-              )}
-              {c.templates && (
-                <div className="rounded-xl bg-emerald-50/70 p-3 text-sm">
-                  <div className="mb-1 text-xs font-bold text-emerald-800">标准解题套路</div>
-                  <RichText text={c.templates} className="text-emerald-950" />
-                </div>
-              )}
-            </article>
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                {group.items.map((c) => (
+                  <article
+                    key={c.id}
+                    className="space-y-3 rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)]"
+                  >
+                    <div>
+                      <span className="rounded-md bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-700">
+                        第 {c.chapter_no} 章 · {c.knowledge_point}
+                      </span>
+                      <h3 className="mt-2 text-base font-bold text-slate-900">{c.title}</h3>
+                    </div>
+                    {c.core_formulas && (
+                      <div className="rounded-xl bg-slate-50 p-3 text-sm">
+                        <div className="mb-1 text-xs font-bold text-slate-500">核心公式与定理</div>
+                        <RichText text={c.core_formulas} />
+                      </div>
+                    )}
+                    {c.pitfalls && (
+                      <div className="rounded-xl bg-amber-50/70 p-3 text-sm">
+                        <div className="mb-1 text-xs font-bold text-amber-800">高频易错坑点</div>
+                        <RichText text={c.pitfalls} className="text-amber-950" />
+                      </div>
+                    )}
+                    {c.templates && (
+                      <div className="rounded-xl bg-emerald-50/70 p-3 text-sm">
+                        <div className="mb-1 text-xs font-bold text-emerald-800">标准解题套路</div>
+                        <RichText text={c.templates} className="text-emerald-950" />
+                      </div>
+                    )}
+                  </article>
+                ))}
+              </div>
+            </section>
           ))}
           {cards.length === 0 && (
-            <div className="col-span-full rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
               当前课程暂无速查卡片。
             </div>
           )}

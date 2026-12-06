@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
+  ArrowDownUp,
   ArrowRight,
   BookOpen,
   CalendarDays,
@@ -11,15 +12,19 @@ import {
   PackagePlus,
   Sparkles,
   Target,
+  X,
 } from 'lucide-react';
 import {
   computeCoursePressureStats,
   filterQuestionsByLearnedChapters,
+  isCustomChapterOrderActive,
   resolveAllowedChapterSet,
+  sortChaptersByOrder,
 } from '@/core';
 import { MascotSticker } from '@/components/mascot/MascotSticker';
 import { getCourseMascot } from '@/components/mascot/mascot-config';
 import { QuestionCard } from '@/components/question/QuestionCard';
+import { ChapterOrderCalibrator } from '@/components/settings/ChapterOrderCalibrator';
 import { TideProgress } from '@/components/ui/TideProgress';
 import {
   WeekRangeInput,
@@ -166,6 +171,7 @@ export function OverviewPage() {
   const { activeCourseId, setActiveCourseId, setActiveView, jumpToPlan, showToast } = useAppStore();
   const [showDueDrawer, setShowDueDrawer] = useState(false);
   const [showCourseInfo, setShowCourseInfo] = useState(false);
+  const [showOrderModal, setShowOrderModal] = useState(false);
   const [scheduleWeek, setScheduleWeek] = useState<number | null>(null);
   const [focusedDayKey, setFocusedDayKey] = useState<string | null>(null);
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -233,6 +239,14 @@ export function OverviewPage() {
   );
   const coursePrefs = getCourseStudyPrefs(v2Preferences, cid);
   const allowedChapterSet = resolveAllowedChapterSet(coursePrefs);
+  const orderedChapters = useMemo(
+    () => sortChaptersByOrder(chapters, coursePrefs.chapter_order),
+    [chapters, coursePrefs.chapter_order],
+  );
+  const hasCustomOrder = useMemo(
+    () => isCustomChapterOrderActive(chapters, coursePrefs.chapter_order),
+    [chapters, coursePrefs.chapter_order],
+  );
 
   const favSet = useMemo(() => new Set(favorites.map((f) => f.question_id)), [favorites]);
   const courseMap = useMemo(() => new Map(courses.map((c) => [c.id, c])), [courses]);
@@ -802,62 +816,77 @@ export function OverviewPage() {
         </section>
       )}
 
-      {/* 三、章节目录：双列卡片 + 深色墨水质感 TideProgress + 已学进度门控快捷开关 */}
+      {/* 三、章节目录：双列卡片 + 深色墨水质感 TideProgress + 已学进度门控 & 顺序校准快捷入口 */}
       <section className="rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(15,23,42,0.04)] sm:p-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <h3 className="text-sm font-bold text-slate-900">章节目录与掌握进度</h3>
             <span className="inline-flex items-center gap-1 text-xs text-slate-500 tabular-nums">
-              <Clock className="h-3.5 w-3.5" /> 共 {chapters.length} 章
+              <Clock className="h-3.5 w-3.5" /> 共 {orderedChapters.length} 章
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={async () => {
-              if (!cid) return;
-              const nextEnabled = !coursePrefs.progress_gate_enabled;
-              let nextLearned = coursePrefs.learned_chapters;
-              if (nextEnabled && nextLearned.length === 0 && chapters.length > 0) {
-                const attemptedChapters = [
-                  ...new Set(
-                    questions
-                      .filter((q) => latestMap.has(q.id))
-                      .map((q) => q.chapter_no),
-                  ),
-                ].sort((a, b) => a - b);
-                nextLearned =
-                  attemptedChapters.length > 0
-                    ? attemptedChapters
-                    : chapters
-                        .slice(0, Math.max(1, Math.ceil(chapters.length / 2)))
-                        .map((c) => c.chapter_no);
-              }
-              await updateCourseStudyPrefs(cid, {
-                progress_gate_enabled: nextEnabled,
-                learned_chapters: nextLearned,
-              });
-              showToast(
-                nextEnabled
-                  ? `已开启「已学进度门控」，点击下方章节可随时调整（已学 ${nextLearned.length} 章）`
-                  : '已关闭进度门控，恢复全章节开放',
-                'success',
-              );
-            }}
-            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition ${
-              coursePrefs.progress_gate_enabled
-                ? 'bg-blue-600 text-white shadow-2xs'
-                : 'border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            {coursePrefs.progress_gate_enabled
-              ? `已学门控：开（${coursePrefs.learned_chapters.length}/${chapters.length} 章）`
-              : '已学门控：关（全开放）'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowOrderModal(true)}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition ${
+                hasCustomOrder
+                  ? 'bg-indigo-600 text-white shadow-2xs'
+                  : 'border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              <ArrowDownUp className="h-3 w-3" />
+              {hasCustomOrder ? '已校准章节顺序' : '校准章节顺序'}
+            </button>
+
+            <button
+              type="button"
+              onClick={async () => {
+                if (!cid) return;
+                const nextEnabled = !coursePrefs.progress_gate_enabled;
+                let nextLearned = coursePrefs.learned_chapters;
+                if (nextEnabled && nextLearned.length === 0 && orderedChapters.length > 0) {
+                  const attemptedChapters = [
+                    ...new Set(
+                      questions
+                        .filter((q) => latestMap.has(q.id))
+                        .map((q) => q.chapter_no),
+                    ),
+                  ].sort((a, b) => a - b);
+                  nextLearned =
+                    attemptedChapters.length > 0
+                      ? attemptedChapters
+                      : orderedChapters
+                          .slice(0, Math.max(1, Math.ceil(orderedChapters.length / 2)))
+                          .map((c) => c.chapter_no);
+                }
+                await updateCourseStudyPrefs(cid, {
+                  progress_gate_enabled: nextEnabled,
+                  learned_chapters: nextLearned,
+                });
+                showToast(
+                  nextEnabled
+                    ? `已开启「已学进度门控」，点击下方章节可随时调整（已学 ${nextLearned.length} 章）`
+                    : '已关闭进度门控，恢复全章节开放',
+                  'success',
+                );
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition ${
+                coursePrefs.progress_gate_enabled
+                  ? 'bg-blue-600 text-white shadow-2xs'
+                  : 'border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              {coursePrefs.progress_gate_enabled
+                ? `已学门控：开（${coursePrefs.learned_chapters.length}/${orderedChapters.length} 章）`
+                : '已学门控：关（全开放）'}
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          {chapters.map((ch) => {
+          {orderedChapters.map((ch) => {
             const chQs = questions.filter((q) => q.chapter_no === ch.chapter_no);
             const chMastered = chQs.filter(
               (q) => latestMap.get(q.id)?.result === 'correct',
@@ -933,6 +962,45 @@ export function OverviewPage() {
           })}
         </div>
       </section>
+
+      {/* 章节顺序校准轻量弹窗 */}
+      {showOrderModal && activeCourse && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowOrderModal(false);
+          }}
+        >
+          <div className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-5 py-4">
+              <div>
+                <h4 className="text-sm font-bold text-slate-900">
+                  校准章节顺序 · {activeCourse.name}
+                </h4>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  适配不同版次教材章节顺序，修改后立即保存并同步至全站题库、组卷与速查卡。
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowOrderModal(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-5">
+              <ChapterOrderCalibrator
+                courseId={cid}
+                courseName={activeCourse.name}
+                chapters={chapters}
+                chapterOrder={coursePrefs.chapter_order}
+                compact
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {modals}
     </div>

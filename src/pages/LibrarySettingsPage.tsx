@@ -18,6 +18,8 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
+import { sortChaptersByOrder } from '@/core';
+import { ChapterOrderCalibrator } from '@/components/settings/ChapterOrderCalibrator';
 import {
   AI_NATIVE_PRESETS,
   AI_WEB_PRESETS,
@@ -101,6 +103,12 @@ export function LibrarySettingsPage() {
     [],
   );
   const targetCoursePrefs = getCourseStudyPrefs(v2Preferences, targetV2CourseId);
+  const targetCourseName =
+    courses.find((c) => c.id === targetV2CourseId)?.name ?? '当前课程';
+  const orderedTargetChapters = sortChaptersByOrder(
+    targetCourseChapters,
+    targetCoursePrefs.chapter_order,
+  );
 
   useEffect(() => {
     loadAppSettings().then(setSettings);
@@ -780,7 +788,7 @@ export function LibrarySettingsPage() {
               v2.0 扩展能力开关（合理默认 · 按需开启）
             </h3>
             <p className="mt-1 text-xs text-slate-500">
-              默认全章节开放、开箱即刷；可按课程独立开启「已学进度门控」或设定「自定义档」默认题量。
+              默认全章节开放、开箱即刷；可按课程独立开启「已学进度门控」、校准教材章节顺序或设定「自定义档」默认题量。
             </p>
           </div>
           <button
@@ -857,9 +865,9 @@ export function LibrarySettingsPage() {
                         const nextEnabled = !targetCoursePrefs.progress_gate_enabled;
                         const hasLearned = targetCoursePrefs.learned_chapters.length > 0;
                         const defaultLearned =
-                          nextEnabled && !hasLearned && targetCourseChapters.length > 0
-                            ? targetCourseChapters
-                                .slice(0, Math.max(1, Math.ceil(targetCourseChapters.length / 2)))
+                          nextEnabled && !hasLearned && orderedTargetChapters.length > 0
+                            ? orderedTargetChapters
+                                .slice(0, Math.max(1, Math.ceil(orderedTargetChapters.length / 2)))
                                 .map((ch) => ch.chapter_no)
                             : targetCoursePrefs.learned_chapters;
                         void updateCourseStudyPrefs(targetV2CourseId, {
@@ -888,7 +896,7 @@ export function LibrarySettingsPage() {
                             type="button"
                             onClick={() =>
                               void updateCourseStudyPrefs(targetV2CourseId, {
-                                learned_chapters: targetCourseChapters.map((c) => c.chapter_no),
+                                learned_chapters: orderedTargetChapters.map((c) => c.chapter_no),
                               })
                             }
                             className="rounded-lg border border-slate-200 bg-white px-2 py-1 font-medium text-slate-700 hover:bg-slate-100"
@@ -899,8 +907,8 @@ export function LibrarySettingsPage() {
                             type="button"
                             onClick={() =>
                               void updateCourseStudyPrefs(targetV2CourseId, {
-                                learned_chapters: targetCourseChapters
-                                  .slice(0, Math.max(1, Math.ceil(targetCourseChapters.length / 2)))
+                                learned_chapters: orderedTargetChapters
+                                  .slice(0, Math.max(1, Math.ceil(orderedTargetChapters.length / 2)))
                                   .map((c) => c.chapter_no),
                               })
                             }
@@ -922,7 +930,7 @@ export function LibrarySettingsPage() {
                         </div>
                       </div>
                       <div className="flex flex-wrap gap-1.5">
-                        {targetCourseChapters.map((ch) => {
+                        {orderedTargetChapters.map((ch) => {
                           const checked = targetCoursePrefs.learned_chapters.includes(ch.chapter_no);
                           return (
                             <button
@@ -954,6 +962,13 @@ export function LibrarySettingsPage() {
                     </div>
                   )}
                 </div>
+
+                <ChapterOrderCalibrator
+                  courseId={targetV2CourseId}
+                  courseName={targetCourseName}
+                  chapters={targetCourseChapters}
+                  chapterOrder={targetCoursePrefs.chapter_order}
+                />
               </>
             )}
           </div>

@@ -10,7 +10,12 @@ import {
   Square,
   Trash2,
 } from 'lucide-react';
-import { generateCustomPaper, resolveAllowedChapterSet } from '@/core';
+import {
+  compareChapterNo,
+  generateCustomPaper,
+  resolveAllowedChapterSet,
+  sortChaptersByOrder,
+} from '@/core';
 import { QuestionCard } from '@/components/question/QuestionCard';
 import { useQuestionActions } from '@/hooks/useQuestionActions';
 import { downloadStandaloneHtmlPaper, openOfflinePrintPaper } from '@/services/pdf-exporter';
@@ -138,6 +143,10 @@ export function PaperBuilderPage() {
   const coursePrefs = getCourseStudyPrefs(v2Preferences, activeCourseId);
   const savedAllowedSet = resolveAllowedChapterSet(coursePrefs);
   const activeAllowedSet = ignoreGate ? null : savedAllowedSet;
+  const orderedChapters = useMemo(
+    () => sortChaptersByOrder(chapters, coursePrefs.chapter_order),
+    [chapters, coursePrefs.chapter_order],
+  );
 
   const {
     latestMap,
@@ -161,6 +170,7 @@ export function PaperBuilderPage() {
     const res = generateCustomPaper(questions, latestMap, favSet, {
       chapters: selectedChapters,
       allowedChapters: activeAllowedSet ? [...activeAllowedSet] : null,
+      chapterOrder: coursePrefs.chapter_order,
       difficulties: selectedDifficulties,
       types: selectedTypes,
       examType,
@@ -227,7 +237,9 @@ export function PaperBuilderPage() {
 
   const handleExportPdf = (mode: 'pure' | 'solution', asHtml = false) => {
     if (generated.length === 0) return;
-    const chSet = [...new Set(generated.map((q) => q.chapter_no))].sort((a, b) => a - b);
+    const chSet = [...new Set(generated.map((q) => q.chapter_no))].sort((a, b) =>
+      compareChapterNo(a, b, coursePrefs.chapter_order),
+    );
     const totalMin = generated.reduce((acc, q) => acc + (q.estimated_minutes || 5), 0);
     const opts = {
       course,
@@ -319,7 +331,7 @@ export function PaperBuilderPage() {
             )}
           </div>
           <div className="flex flex-wrap gap-1.5">
-            {chapters.map((ch) => {
+            {orderedChapters.map((ch) => {
               const isLocked = Boolean(activeAllowedSet && !activeAllowedSet.has(ch.chapter_no));
               const active = !isLocked && selectedChapters.includes(ch.chapter_no);
               return (

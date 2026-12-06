@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { AlertCircle, ChevronDown, ChevronUp, FileDown, ShieldAlert, Target, X } from 'lucide-react';
-import { computeMistakeSeverity, type MistakeSeverity } from '@/core';
+import { compareChapterNo, computeMistakeSeverity, type MistakeSeverity } from '@/core';
 import { MascotSticker } from '@/components/mascot/MascotSticker';
 import { QuestionCard } from '@/components/question/QuestionCard';
 import { TagPicker } from '@/components/ui/TagPicker';
 import { useQuestionActions } from '@/hooks/useQuestionActions';
 import { openOfflinePrintPaper } from '@/services/pdf-exporter';
-import { db, nowIso } from '@/storage';
+import { db, getCourseStudyPrefs, loadV2Preferences, nowIso } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
-import type { AttemptRecord } from '@/types';
+import { DEFAULT_V2_USER_PREFERENCES, type AttemptRecord } from '@/types';
 
 const SEVERITY_TABS: Array<{ id: 'all' | MistakeSeverity; label: string }> = [
   { id: 'all', label: '全部错题' },
@@ -68,6 +68,12 @@ export function MistakesPage() {
   );
 
   const favSet = useMemo(() => new Set(favorites.map((f) => f.question_id)), [favorites]);
+  const v2Preferences = useLiveQuery(
+    () => loadV2Preferences(),
+    [],
+    DEFAULT_V2_USER_PREFERENCES,
+  );
+  const coursePrefs = getCourseStudyPrefs(v2Preferences, activeCourseId);
 
   const {
     latestMap,
@@ -108,7 +114,7 @@ export function MistakesPage() {
   const { filterTagOptions, chapterLabelToNo } = useMemo(() => {
     const chTitleMap = new Map(chapters.map((c) => [c.chapter_no, c.title]));
     const chapterNos = Array.from(new Set(allMistakes.map((m) => m.question.chapter_no))).sort(
-      (a, b) => a - b,
+      (a, b) => compareChapterNo(a, b, coursePrefs.chapter_order),
     );
     const chMap = new Map<string, number>();
     const chapterOptions = chapterNos.map((no) => {
@@ -133,7 +139,7 @@ export function MistakesPage() {
       filterTagOptions: [...chapterOptions, ...Array.from(reasonSet)],
       chapterLabelToNo: chMap,
     };
-  }, [chapters, allMistakes]);
+  }, [chapters, allMistakes, coursePrefs.chapter_order]);
 
   const visibleMistakes = useMemo(() => {
     const selectedChapters = new Set<number>();

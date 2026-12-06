@@ -1,3 +1,4 @@
+import { compareChapterNo } from './chapter-order';
 import type { AttemptRecord, QuestionRecord, QuestionType } from '@/types';
 
 export const QUESTION_TYPE_ORDER: Record<QuestionType, number> = {
@@ -12,6 +13,7 @@ export const QUESTION_TYPE_ORDER: Record<QuestionType, number> = {
 export interface PaperBuildCriteria {
   chapters?: number[];
   allowedChapters?: number[] | null;
+  chapterOrder?: number[] | null;
   difficulties?: number[];
   types?: QuestionType[];
   examType?: string;
@@ -82,7 +84,9 @@ export function generateCustomPaper(
     byChap.set(item.q.chapter_no, list);
   }
 
-  const chapKeys = [...byChap.keys()].sort((a, b) => a - b);
+  const chapKeys = [...byChap.keys()].sort((a, b) =>
+    compareChapterNo(a, b, criteria.chapterOrder),
+  );
   const selected: QuestionRecord[] = [];
   let round = 0;
 
@@ -104,7 +108,9 @@ export function generateCustomPaper(
     const ta = QUESTION_TYPE_ORDER[a.q_type] ?? 9;
     const tb = QUESTION_TYPE_ORDER[b.q_type] ?? 9;
     if (ta !== tb) return ta - tb;
-    if (a.chapter_no !== b.chapter_no) return a.chapter_no - b.chapter_no;
+    if (a.chapter_no !== b.chapter_no) {
+      return compareChapterNo(a.chapter_no, b.chapter_no, criteria.chapterOrder);
+    }
     return (a.difficulty || 2) - (b.difficulty || 2);
   });
 

@@ -506,5 +506,22 @@ describe('核心算法与课程包规范单测', () => {
     expect(textFallbackRes.order).toEqual([2, 4, 1, 3]);
 
     expect(() => parseAiChapterOrderResponse('   ', mockChapters)).toThrow();
+
+    // 5. 自由组卷按自定义 chapterOrder 排布同题型章节顺序
+    const sameTypeQs: QuestionRecord[] = [1, 2, 3].map((chNo) => ({
+      ...DEMO_COURSE_PACK.questions[0],
+      id: `ORD-Q-${chNo}`,
+      course_id: 'demo-math',
+      chapter_no: chNo,
+      q_type: 'calc',
+    }));
+    const orderedPaper = generateCustomPaper(
+      sameTypeQs,
+      new Map(),
+      new Set(),
+      { count: 3, chapterOrder: [3, 1, 2] },
+      () => 0.5,
+    );
+    expect(orderedPaper.questions.map((q) => q.chapter_no)).toEqual([3, 1, 2]);
   });
 });

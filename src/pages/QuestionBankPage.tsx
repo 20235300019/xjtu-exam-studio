@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { BookOpen, Search, ShoppingBasket, SlidersHorizontal } from 'lucide-react';
-import { resolveAllowedChapterSet } from '@/core';
+import { compareChapterNo, resolveAllowedChapterSet, sortChaptersByOrder } from '@/core';
 import { QuestionCard } from '@/components/question/QuestionCard';
 import { useQuestionActions } from '@/hooks/useQuestionActions';
 import { PaperBuilderPage } from '@/pages/PaperBuilderPage';
@@ -94,12 +94,16 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
   const coursePrefs = getCourseStudyPrefs(v2Preferences, activeCourseId);
   const savedAllowedSet = resolveAllowedChapterSet(coursePrefs);
   const activeAllowedSet = includeUnlearned ? null : savedAllowedSet;
+  const orderedChapters = useMemo(
+    () => sortChaptersByOrder(chapters, coursePrefs.chapter_order),
+    [chapters, coursePrefs.chapter_order],
+  );
   const visibleChapters = useMemo(
     () =>
       activeAllowedSet
-        ? chapters.filter((c) => activeAllowedSet.has(c.chapter_no))
-        : chapters,
-    [chapters, activeAllowedSet],
+        ? orderedChapters.filter((c) => activeAllowedSet.has(c.chapter_no))
+        : orderedChapters,
+    [orderedChapters, activeAllowedSet],
   );
 
   const {
@@ -146,7 +150,9 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
         return true;
       })
       .sort((a, b) => {
-        if (a.chapter_no !== b.chapter_no) return a.chapter_no - b.chapter_no;
+        if (a.chapter_no !== b.chapter_no) {
+          return compareChapterNo(a.chapter_no, b.chapter_no, coursePrefs.chapter_order);
+        }
         const tr = (typeRank[a.q_type] ?? 9) - (typeRank[b.q_type] ?? 9);
         if (tr !== 0) return tr;
         return a.difficulty - b.difficulty;
@@ -163,6 +169,7 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
     favSet,
     latestMap,
     activeAllowedSet,
+    coursePrefs.chapter_order,
   ]);
 
   if (!activeCourseId) {
