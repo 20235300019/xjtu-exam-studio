@@ -11,6 +11,7 @@ export const QUESTION_TYPE_ORDER: Record<QuestionType, number> = {
 
 export interface PaperBuildCriteria {
   chapters?: number[];
+  allowedChapters?: number[] | null;
   difficulties?: number[];
   types?: QuestionType[];
   examType?: string;
@@ -37,6 +38,13 @@ export function generateCustomPaper(
   randomFn: () => number = Math.random,
 ): PaperBuildResult {
   let pool = allCourseQuestions.filter((q) => {
+    if (
+      criteria.allowedChapters !== undefined &&
+      criteria.allowedChapters !== null &&
+      !criteria.allowedChapters.includes(q.chapter_no)
+    ) {
+      return false;
+    }
     if (criteria.chapters?.length && !criteria.chapters.includes(q.chapter_no)) return false;
     if (criteria.difficulties?.length && !criteria.difficulties.includes(q.difficulty)) return false;
     if (criteria.types?.length && !criteria.types.includes(q.q_type)) return false;

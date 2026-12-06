@@ -173,7 +173,12 @@ export function buildGeminiCollabGradingPrompt(params: {
     energyTier = 'standard',
     exportScope = 'all',
   } = params;
-  const tierLabel = energyTier === 'minimum' ? '保底档核心筛选' : '标准档全量';
+  const tierLabel =
+    energyTier === 'minimum'
+      ? '保底档核心筛选'
+      : energyTier === 'custom'
+        ? '自定义档'
+        : '标准档全量';
   const isHandwriteOnly = exportScope === 'handwrite_only';
   const handwriteCount = isHandwriteOnly
     ? questions.filter((q) => isHandwriteQuestion(q)).length

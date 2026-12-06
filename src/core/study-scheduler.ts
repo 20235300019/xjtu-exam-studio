@@ -1,5 +1,6 @@
 import type {
   AttemptRecord,
+  CourseStudyPrefs,
   DeferredTaskRecord,
   InstalledCourseRecord,
   PlanItem,
@@ -9,7 +10,7 @@ import type {
   StudyPlanRecord,
 } from '@/types';
 
-export type EnergyTier = 'standard' | 'minimum';
+export type EnergyTier = 'standard' | 'minimum' | 'custom';
 export type ExportScope = 'handwrite_only' | 'all';
 
 /** 客观测验题型枚举（仅导出填空与大题时排除） */
@@ -120,21 +121,47 @@ function resolveMinimumTierTargetCount(total: number, naturalCoreCount: number):
   return Math.max(1, Math.min(total - 1, Math.round(total * 0.65)));
 }
 
-/**
- * 电量档位过滤：
- * - standard：全量保留
- * - minimum（保底档）：将体量控制在标准档的 60%~70%，优先保证每个考点至少保留 1 道最高价值核心题，
- *   再按「错题重做 > 高考频 > 基础/中档性价比 > 耗时」补齐至目标题量，并严格维持原题顺序。
- */
-export function filterItemsByEnergyTier<
-  T extends { question: QuestionRecord; sectionTag?: SectionTag },
->(items: T[], tier: EnergyTier): T[] {
-  if (tier === 'standard' || items.length <= 1) return items;
+export interface CustomTierResult<T extends ScheduledQuestionEntry> {
+  items: T[];
+  truncatedCount: number;
+  supplementedCount: number;
+}
 
-  const naturalCoreCount = items.filter(
-    ({ question }) => (question.frequency || 0) >= 4 || question.difficulty === 1,
-  ).length;
-  const targetCount = resolveMinimumTierTargetCount(items.length, naturalCoreCount);
+/** 解析当前课程是否开启「已学进度门控」并返回允许的章节集合（未开启返回 null = 全章节开放） */
+export function resolveAllowedChapterSet(
+  prefs?: Pick<CourseStudyPrefs, 'progress_gate_enabled' | 'learned_chapters'> | null,
+): Set<number> | null {
+  if (!prefs || !prefs.progress_gate_enabled) return null;
+  return new Set(prefs.learned_chapters);
+}
+
+/** 按已学章节集合过滤题目列表（allowedChapters === null 时原样返回） */
+export function filterQuestionsByLearnedChapters<T extends { chapter_no: number }>(
+  questions: T[],
+  allowedChapters: Set<number> | null | undefined,
+): T[] {
+  if (!allowedChapters) return questions;
+  return questions.filter((q) => allowedChapters.has(q.chapter_no));
+}
+
+/** 按已学章节集合过滤排班条目列表（allowedChapters === null 时原样返回） */
+export function filterEntriesByLearnedChapters<T extends { question: QuestionRecord }>(
+  entries: T[],
+  allowedChapters: Set<number> | null | undefined,
+): T[] {
+  if (!allowedChapters) return entries;
+  return entries.filter((entry) => allowedChapters.has(entry.question.chapter_no));
+}
+
+/**
+ * 两轮优先级精选通用内核：
+ * 第一轮按知识点选出最高分代表题，第二轮按综合优先级补齐至 targetCount，并严格维持原题先后顺序。
+ */
+export function selectTopPriorityEntries<
+  T extends { question: QuestionRecord; sectionTag?: SectionTag },
+>(items: T[], targetCount: number): T[] {
+  if (targetCount >= items.length) return items;
+  if (targetCount <= 0) return [];
 
   const ranked = items.map((entry, originalIdx) => ({
     entry,
@@ -162,7 +189,7 @@ export function filterItemsByEnergyTier<
     pickedIdxSet.add(leader.originalIdx);
   }
 
-  // 第二轮：从剩余题目中按综合优先级补齐至 60%~70% 目标题量
+  // 第二轮：从剩余题目中按综合优先级补齐至目标题量
   if (pickedIdxSet.size < targetCount) {
     const rest = ranked.filter((r) => !pickedIdxSet.has(r.originalIdx)).sort(sortByScoreDesc);
     for (const item of rest) {
@@ -173,6 +200,103 @@ export function filterItemsByEnergyTier<
 
   // 严格保持原套卷先后顺序返回
   return items.filter((_, idx) => pickedIdxSet.has(idx));
+}
+
+/**
+ * 电量档位过滤：
+ * - standard / custom：先返回原数组（custom 档由 applyCustomQuestionCount 负责截断或补题）
+ * - minimum（保底档）：将体量控制在标准档的 60%~70%，优先保证每个考点至少保留 1 道最高价值核心题，
+ *   再按「错题重做 > 高考频 > 基础/中档性价比 > 耗时」补齐至目标题量，并严格维持原题顺序。
+ */
+export function filterItemsByEnergyTier<
+  T extends { question: QuestionRecord; sectionTag?: SectionTag },
+>(items: T[], tier: EnergyTier): T[] {
+  if (tier !== 'minimum' || items.length <= 1) return items;
+
+  const naturalCoreCount = items.filter(
+    ({ question }) => (question.frequency || 0) >= 4 || question.difficulty === 1,
+  ).length;
+  const targetCount = resolveMinimumTierTargetCount(items.length, naturalCoreCount);
+  return selectTopPriorityEntries(items, targetCount);
+}
+
+/**
+ * 自定义题量档位引擎：
+ * - targetCount <= baseItems.length：复用核心优先级算法截断至目标题量；
+ * - targetCount > baseItems.length：保留全部原定题目，再从已学题库中按「未作答/错题 > 当前相关章节 > 高考频 > 性价比」补齐。
+ */
+export function applyCustomQuestionCount<T extends ScheduledQuestionEntry>(params: {
+  baseItems: T[];
+  targetCount: number;
+  courseQuestions: QuestionRecord[];
+  latestMap: Map<string, AttemptRecord>;
+  allowedChapters?: Set<number> | null;
+  preferredChapters?: Set<number>;
+}): CustomTierResult<T> {
+  const {
+    baseItems,
+    targetCount,
+    courseQuestions,
+    latestMap,
+    allowedChapters,
+    preferredChapters,
+  } = params;
+  const desired = Math.max(1, Math.min(60, Math.round(targetCount || 1)));
+
+  if (desired <= baseItems.length) {
+    const picked = selectTopPriorityEntries(baseItems, desired);
+    return {
+      items: picked,
+      truncatedCount: Math.max(0, baseItems.length - picked.length),
+      supplementedCount: 0,
+    };
+  }
+
+  const existingIds = new Set(baseItems.map((item) => item.question.id));
+  const need = desired - baseItems.length;
+
+  const candidates = courseQuestions
+    .filter((q) => {
+      if (existingIds.has(q.id)) return false;
+      if (allowedChapters && !allowedChapters.has(q.chapter_no)) return false;
+      return true;
+    })
+    .map((q) => {
+      const latest = latestMap.get(q.id);
+      let score = !latest ? 50 : latest.result !== 'correct' ? 30 : 0;
+      if (preferredChapters?.has(q.chapter_no)) {
+        score += 25;
+      }
+      score += (q.frequency || 2) * 8;
+      if (q.difficulty === 1) score += 12;
+      else if (q.difficulty === 2) score += 8;
+      else if (q.difficulty === 3) score += 4;
+      return { q, score };
+    })
+    .sort((a, b) =>
+      b.score !== a.score
+        ? b.score - a.score
+        : a.q.chapter_no !== b.q.chapter_no
+          ? a.q.chapter_no - b.q.chapter_no
+          : a.q.id.localeCompare(b.q.id),
+    )
+    .slice(0, need);
+
+  const extraEntries = candidates.map(
+    ({ q }) =>
+      ({
+        question: q,
+        sectionTag: 'main',
+        extraNote: '自定义补题',
+        originBucket: 'plan_default',
+      }) as T,
+  );
+
+  return {
+    items: [...baseItems, ...extraEntries],
+    truncatedCount: 0,
+    supplementedCount: extraEntries.length,
+  };
 }
 
 /** 根据题目列表累加预估耗时（分钟） */
@@ -256,8 +380,17 @@ export function buildWeekendMergedList(params: {
   allQuestions: QuestionRecord[];
   attemptsDesc: AttemptRecord[];
   deferredTasks: DeferredTaskRecord[];
+  allowedChapters?: Set<number> | null;
 }): ScheduledQuestionEntry[] {
-  const { weekendPlan, coursePlans, baseItems, allQuestions, attemptsDesc, deferredTasks } = params;
+  const {
+    weekendPlan,
+    coursePlans,
+    baseItems,
+    allQuestions,
+    attemptsDesc,
+    deferredTasks,
+    allowedChapters,
+  } = params;
   const qMap = new Map(allQuestions.map((q) => [q.id, q]));
 
   const weekdayPlanIds = new Set(
@@ -347,7 +480,7 @@ export function buildWeekendMergedList(params: {
     });
   }
 
-  return result;
+  return filterEntriesByLearnedChapters(result, allowedChapters);
 }
 
 /** 平日计划：在原题单基础上附加被分摊到本天（target_day === activePlan.id）的顺延题 */
@@ -356,8 +489,9 @@ export function mergeWeekdayWithDeferred(params: {
   baseItems: PlanItem[];
   allQuestions: QuestionRecord[];
   deferredTasks: DeferredTaskRecord[];
+  allowedChapters?: Set<number> | null;
 }): ScheduledQuestionEntry[] {
-  const { activePlan, baseItems, allQuestions, deferredTasks } = params;
+  const { activePlan, baseItems, allQuestions, deferredTasks, allowedChapters } = params;
   const qMap = new Map(allQuestions.map((q) => [q.id, q]));
   const seen = new Set<string>();
   const result: ScheduledQuestionEntry[] = [];
@@ -390,7 +524,7 @@ export function mergeWeekdayWithDeferred(params: {
     });
   }
 
-  return result;
+  return filterEntriesByLearnedChapters(result, allowedChapters);
 }
 
 function parseDaysRemainingFromWindow(params: {

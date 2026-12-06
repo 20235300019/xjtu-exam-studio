@@ -1,10 +1,20 @@
 import { db } from '../db';
 import { createUuid, nowIso } from '../platform';
-import { DEFAULT_APP_SETTINGS, type AppSettings, type ScheduleProfile } from '@/types';
+import {
+  DEFAULT_APP_SETTINGS,
+  DEFAULT_COURSE_STUDY_PREFS,
+  DEFAULT_V2_USER_PREFERENCES,
+  V2UserPreferencesSchema,
+  type AppSettings,
+  type CourseStudyPrefs,
+  type ScheduleProfile,
+  type V2UserPreferences,
+} from '@/types';
 
 const SETTINGS_KEY = 'app_settings';
 const DEVICE_ID_KEY = 'device_id';
 const SCHEDULE_PROFILE_KEY = 'schedule_profile';
+const V2_PREFS_KEY = 'v2_user_preferences';
 
 export async function getDeviceId(): Promise<string> {
   const existing = await db.kv_settings.get(DEVICE_ID_KEY);
@@ -80,4 +90,70 @@ export async function saveScheduleProfile(profile: ScheduleProfile): Promise<voi
     value: { ...profile, updated_at: nowIso() },
     updated_at: nowIso(),
   });
+}
+
+/** 读取 v2.0 扩展偏好设置（未配置或解析失败时返回安全默认值） */
+export async function loadV2Preferences(): Promise<V2UserPreferences> {
+  const entry = await db.kv_settings.get(V2_PREFS_KEY);
+  if (!entry || typeof entry.value !== 'object' || !entry.value) {
+    return { ...DEFAULT_V2_USER_PREFERENCES, course_prefs: {} };
+  }
+  const parsed = V2UserPreferencesSchema.safeParse(entry.value);
+  if (!parsed.success) {
+    return { ...DEFAULT_V2_USER_PREFERENCES, course_prefs: {} };
+  }
+  return parsed.data;
+}
+
+/** 保存完整的 v2.0 扩展偏好设置 */
+export async function saveV2Preferences(prefs: V2UserPreferences): Promise<V2UserPreferences> {
+  const normalized: V2UserPreferences = {
+    ...prefs,
+    updated_at: prefs.updated_at || nowIso(),
+  };
+  await db.kv_settings.put({
+    key: V2_PREFS_KEY,
+    value: normalized,
+    updated_at: nowIso(),
+  });
+  return normalized;
+}
+
+/** 获取指定课程的 v2.0 学习偏好（含默认值兜底） */
+export function getCourseStudyPrefs(
+  prefs: V2UserPreferences | null | undefined,
+  courseId: string,
+): CourseStudyPrefs {
+  const raw = courseId ? prefs?.course_prefs?.[courseId] : undefined;
+  if (!raw) return { ...DEFAULT_COURSE_STUDY_PREFS };
+  return {
+    ...DEFAULT_COURSE_STUDY_PREFS,
+    ...raw,
+    learned_chapters: Array.isArray(raw.learned_chapters) ? raw.learned_chapters : [],
+    chapter_order: Array.isArray(raw.chapter_order) ? raw.chapter_order : [],
+  };
+}
+
+/** 局部更新指定课程的 v2.0 学习偏好并持久化到 kv_settings */
+export async function updateCourseStudyPrefs(
+  courseId: string,
+  patch: Partial<CourseStudyPrefs>,
+): Promise<CourseStudyPrefs> {
+  const currentAll = await loadV2Preferences();
+  const prev = getCourseStudyPrefs(currentAll, courseId);
+  const ts = nowIso();
+  const nextCourse: CourseStudyPrefs = {
+    ...prev,
+    ...patch,
+    updated_at: ts,
+  };
+  const nextAll: V2UserPreferences = {
+    course_prefs: {
+      ...currentAll.course_prefs,
+      [courseId]: nextCourse,
+    },
+    updated_at: ts,
+  };
+  await saveV2Preferences(nextAll);
+  return nextCourse;
 }

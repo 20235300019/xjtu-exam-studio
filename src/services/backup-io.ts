@@ -4,10 +4,17 @@ import {
   db,
   getDeviceId,
   loadScheduleProfile,
+  loadV2Preferences,
   nowIso,
   saveScheduleProfile,
+  saveV2Preferences,
 } from '@/storage';
-import { BackupBundleSchema, type BackupBundle, type ReviewScheduleRecord } from '@/types';
+import {
+  BackupBundleSchema,
+  V2UserPreferencesSchema,
+  type BackupBundle,
+  type ReviewScheduleRecord,
+} from '@/types';
 
 export interface MergeBackupResult {
   attemptsAdded: number;
@@ -36,6 +43,7 @@ export async function exportPersonalBackupToBlob(): Promise<{
     reviewSchedules,
     deferredTasks,
     scheduleProfile,
+    v2Preferences,
   ] = await Promise.all([
     getDeviceId(),
     db.courses.toArray(),
@@ -47,6 +55,7 @@ export async function exportPersonalBackupToBlob(): Promise<{
     db.review_schedules.toArray(),
     db.deferred_tasks.toArray(),
     loadScheduleProfile(),
+    loadV2Preferences(),
   ]);
 
   const exportedAt = nowIso();
@@ -65,6 +74,7 @@ export async function exportPersonalBackupToBlob(): Promise<{
     review_schedules: reviewSchedules,
     deferred_tasks: deferredTasks,
     schedule_profile: scheduleProfile,
+    settings_safe: { v2_preferences: v2Preferences },
   };
 
   const files: Record<string, Uint8Array> = {
@@ -80,6 +90,9 @@ export async function exportPersonalBackupToBlob(): Promise<{
 
   if (bundle.schedule_profile) {
     files['schedule_profile.json'] = strToU8(JSON.stringify(bundle.schedule_profile, null, 2));
+  }
+  if (bundle.settings_safe) {
+    files['settings_safe.json'] = strToU8(JSON.stringify(bundle.settings_safe, null, 2));
   }
 
   const zipped = zipSync(files, { level: 6 });
@@ -247,6 +260,28 @@ export async function mergeBackupBundle(bundle: BackupBundle): Promise<MergeBack
     if (!existing || bundle.schedule_profile.updated_at >= existing.updated_at) {
       await saveScheduleProfile(bundle.schedule_profile);
       scheduleImported = true;
+    }
+  }
+
+  const rawV2Prefs = bundle.settings_safe?.v2_preferences;
+  if (rawV2Prefs) {
+    const parsedRemote = V2UserPreferencesSchema.safeParse(rawV2Prefs);
+    if (parsedRemote.success) {
+      const localV2 = await loadV2Preferences();
+      const mergedCoursePrefs = { ...localV2.course_prefs };
+      for (const [cid, remotePrefs] of Object.entries(parsedRemote.data.course_prefs)) {
+        const localCourse = mergedCoursePrefs[cid];
+        if (!localCourse || remotePrefs.updated_at >= localCourse.updated_at) {
+          mergedCoursePrefs[cid] = remotePrefs;
+        }
+      }
+      await saveV2Preferences({
+        course_prefs: mergedCoursePrefs,
+        updated_at:
+          parsedRemote.data.updated_at >= localV2.updated_at
+            ? parsedRemote.data.updated_at
+            : localV2.updated_at || nowIso(),
+      });
     }
   }
 

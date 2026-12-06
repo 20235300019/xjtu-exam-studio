@@ -3,6 +3,7 @@ import path from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import {
+  applyCustomQuestionCount,
   buildNextWeekSpreadUpdates,
   buildWeekendMergedList,
   computeCoursePressureStats,
@@ -10,9 +11,11 @@ import {
   computeNextReviewSchedule,
   detectPlanFromFilename,
   filterItemsByEnergyTier,
+  filterQuestionsByLearnedChapters,
   findSimilarQuestions,
   generateCustomPaper,
   renderRichTextToHtml,
+  resolveAllowedChapterSet,
   resolveTargetWeekendPlanId,
 } from '@/core';
 import { DEMO_COURSE_PACK } from '@/services/demo-pack';
@@ -324,5 +327,87 @@ describe('核心算法与课程包规范单测', () => {
       deferred_tasks: [{ question_id: 'Q1', from_day: 'W1-D1', target_day: 'W1-WE' }],
     });
     expect(parsedBackup.deferred_tasks).toHaveLength(1);
+  });
+
+  it('v2 已学进度门控过滤、自定义档截断/补题与备份偏好合并正常工作', () => {
+    const baseQs: QuestionRecord[] = DEMO_COURSE_PACK.questions.map((q, idx) => ({
+      ...q,
+      id: `V2-Q${idx + 1}`,
+      course_id: 'demo-math',
+      chapter_no: idx + 1,
+      knowledge_point: `考点${idx + 1}`,
+    }));
+
+    // 1. 门控关闭 -> 返回 null，不过滤任何章节
+    expect(
+      resolveAllowedChapterSet({ progress_gate_enabled: false, learned_chapters: [1] }),
+    ).toBeNull();
+    expect(filterQuestionsByLearnedChapters(baseQs, null)).toHaveLength(5);
+
+    // 2. 门控开启 -> 仅保留已学章节 [1, 3]
+    const allowed = resolveAllowedChapterSet({
+      progress_gate_enabled: true,
+      learned_chapters: [1, 3],
+    });
+    expect(allowed).not.toBeNull();
+    const gatedQs = filterQuestionsByLearnedChapters(baseQs, allowed);
+    expect(gatedQs.map((q) => q.chapter_no)).toEqual([1, 3]);
+
+    // 3. 自由组卷受 allowedChapters 约束
+    const paperRes = generateCustomPaper(baseQs, new Map(), new Set(), {
+      allowedChapters: [1, 3],
+      count: 10,
+    });
+    expect(paperRes.questions.every((q) => q.chapter_no === 1 || q.chapter_no === 3)).toBe(true);
+
+    // 4. 自定义档截断（3 题 -> 2 题，保持原先后顺序）
+    const baseEntries = baseQs.slice(0, 3).map((question) => ({
+      question,
+      sectionTag: 'main' as const,
+      originBucket: 'plan_default' as const,
+    }));
+    const truncated = applyCustomQuestionCount({
+      baseItems: baseEntries,
+      targetCount: 2,
+      courseQuestions: baseQs,
+      latestMap: new Map(),
+    });
+    expect(truncated.items).toHaveLength(2);
+    expect(truncated.truncatedCount).toBe(1);
+    expect(truncated.supplementedCount).toBe(0);
+
+    // 5. 自定义档补题（目标 4 题，且受已学门控 [1,2,3,4] 约束，不补第 5 章）
+    const supplemented = applyCustomQuestionCount({
+      baseItems: baseEntries.slice(0, 2),
+      targetCount: 4,
+      courseQuestions: baseQs,
+      latestMap: new Map(),
+      allowedChapters: new Set([1, 2, 3, 4]),
+      preferredChapters: new Set([3]),
+    });
+    expect(supplemented.items).toHaveLength(4);
+    expect(supplemented.supplementedCount).toBe(2);
+    expect(supplemented.items.some((item) => item.question.chapter_no === 5)).toBe(false);
+    expect(supplemented.items[2].extraNote).toBe('自定义补题');
+
+    // 6. BackupBundle 携带 settings_safe.v2_preferences 校验通过
+    const parsedV2Backup = BackupBundleSchema.parse({
+      meta: { device_id: 'dev-v2', exported_at: '2026-12-06T12:00:00Z' },
+      settings_safe: {
+        v2_preferences: {
+          course_prefs: {
+            'demo-math': {
+              progress_gate_enabled: true,
+              learned_chapters: [1, 2],
+              custom_tier_count: 15,
+              chapter_order: [],
+              updated_at: '2026-12-06T12:00:00Z',
+            },
+          },
+          updated_at: '2026-12-06T12:00:00Z',
+        },
+      },
+    });
+    expect(parsedV2Backup.settings_safe?.v2_preferences).toBeDefined();
   });
 });
