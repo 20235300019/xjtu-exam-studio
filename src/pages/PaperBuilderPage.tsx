@@ -10,14 +10,25 @@ import {
   Square,
   Trash2,
 } from 'lucide-react';
-import { generateCustomPaper } from '@/core';
+import { generateCustomPaper, resolveAllowedChapterSet } from '@/core';
 import { QuestionCard } from '@/components/question/QuestionCard';
 import { useQuestionActions } from '@/hooks/useQuestionActions';
 import { downloadStandaloneHtmlPaper, openOfflinePrintPaper } from '@/services/pdf-exporter';
-import { createUuid, db, nowIso } from '@/storage';
+import {
+  createUuid,
+  db,
+  getCourseStudyPrefs,
+  loadV2Preferences,
+  nowIso,
+} from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
 import { useBasketStore } from '@/stores/useBasketStore';
-import type { CustomPaperRecord, QuestionRecord, QuestionType } from '@/types';
+import {
+  DEFAULT_V2_USER_PREFERENCES,
+  type CustomPaperRecord,
+  type QuestionRecord,
+  type QuestionType,
+} from '@/types';
 
 const TYPE_OPTIONS: Array<{ id: QuestionType; label: string }> = [
   { id: 'tf', label: '判断题' },
@@ -53,6 +64,12 @@ export function PaperBuilderPage() {
   const [count, setCount] = useState<number>(12);
   const [paperTitle, setPaperTitle] = useState<string>('');
   const [generated, setGenerated] = useState<QuestionRecord[]>([]);
+  const [ignoreGate, setIgnoreGate] = useState(false);
+
+  useEffect(() => {
+    setIgnoreGate(false);
+    setSelectedChapters([]);
+  }, [activeCourseId]);
 
   // 模拟考场计时器状态
   const [examRunning, setExamRunning] = useState(false);
@@ -113,6 +130,14 @@ export function PaperBuilderPage() {
 
   const favSet = useMemo(() => new Set(favorites.map((f) => f.question_id)), [favorites]);
   const basketIds = byCourse[activeCourseId] ?? [];
+  const v2Preferences = useLiveQuery(
+    () => loadV2Preferences(),
+    [],
+    DEFAULT_V2_USER_PREFERENCES,
+  );
+  const coursePrefs = getCourseStudyPrefs(v2Preferences, activeCourseId);
+  const savedAllowedSet = resolveAllowedChapterSet(coursePrefs);
+  const activeAllowedSet = ignoreGate ? null : savedAllowedSet;
 
   const {
     latestMap,
@@ -129,8 +154,13 @@ export function PaperBuilderPage() {
   };
 
   const handleGenerate = () => {
+    if (activeAllowedSet && activeAllowedSet.size === 0) {
+      showToast('已学进度门控已开启但尚未勾选任何章节，请先在总览/设置勾选已学章节或临时放开门控', 'error');
+      return;
+    }
     const res = generateCustomPaper(questions, latestMap, favSet, {
       chapters: selectedChapters,
+      allowedChapters: activeAllowedSet ? [...activeAllowedSet] : null,
       difficulties: selectedDifficulties,
       types: selectedTypes,
       examType,
@@ -269,24 +299,53 @@ export function PaperBuilderPage() {
 
         {/* 1. 章节多选 */}
         <div>
-          <div className="mb-1.5 text-xs font-semibold text-slate-600">
-            选择章节（不选默认全书覆盖）：
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-slate-600">
+            <span>
+              选择章节（{activeAllowedSet ? '不选默认覆盖全部已学章节' : '不选默认全书覆盖'}）：
+            </span>
+            {savedAllowedSet && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIgnoreGate((v) => !v);
+                  setSelectedChapters([]);
+                }}
+                className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700 hover:bg-blue-100"
+              >
+                {ignoreGate
+                  ? '已临时放开未学章节（点击恢复门控）'
+                  : `已学门控生效（${savedAllowedSet.size}/${chapters.length} 章）· 临时忽略`}
+              </button>
+            )}
           </div>
           <div className="flex flex-wrap gap-1.5">
             {chapters.map((ch) => {
-              const active = selectedChapters.includes(ch.chapter_no);
+              const isLocked = Boolean(activeAllowedSet && !activeAllowedSet.has(ch.chapter_no));
+              const active = !isLocked && selectedChapters.includes(ch.chapter_no);
               return (
                 <button
                   key={ch.key}
                   type="button"
-                  onClick={() => toggleItem(selectedChapters, ch.chapter_no, setSelectedChapters)}
+                  onClick={() => {
+                    if (isLocked) {
+                      showToast(
+                        '该章尚未勾选为已学（受进度门控过滤），可在总览页勾选或点击右上角临时忽略',
+                        'info',
+                      );
+                      return;
+                    }
+                    toggleItem(selectedChapters, ch.chapter_no, setSelectedChapters);
+                  }}
                   className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
-                    active
-                      ? 'border-blue-600 bg-blue-600 text-white'
-                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                    isLocked
+                      ? 'cursor-not-allowed border-dashed border-slate-200 bg-slate-50/60 text-slate-400'
+                      : active
+                        ? 'border-blue-600 bg-blue-600 text-white'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
                   }`}
                 >
                   第{ch.chapter_no}章 · {ch.title}
+                  {isLocked && <span className="ml-1 text-[10px] text-slate-400">(未学)</span>}
                 </button>
               );
             })}

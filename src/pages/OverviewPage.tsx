@@ -12,7 +12,11 @@ import {
   Sparkles,
   Target,
 } from 'lucide-react';
-import { computeCoursePressureStats } from '@/core';
+import {
+  computeCoursePressureStats,
+  filterQuestionsByLearnedChapters,
+  resolveAllowedChapterSet,
+} from '@/core';
 import { MascotSticker } from '@/components/mascot/MascotSticker';
 import { getCourseMascot } from '@/components/mascot/mascot-config';
 import { QuestionCard } from '@/components/question/QuestionCard';
@@ -28,13 +32,21 @@ import { useQuestionActions } from '@/hooks/useQuestionActions';
 import { DEMO_COURSE_PACK } from '@/services/demo-pack';
 import {
   db,
+  getCourseStudyPrefs,
   getLocalDateString,
   installCoursePack,
   loadScheduleProfile,
+  loadV2Preferences,
+  updateCourseStudyPrefs,
   updatePlanStatus,
 } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
-import type { InstalledCourseRecord, ScheduleDaySchema, ScheduleProfile } from '@/types';
+import {
+  DEFAULT_V2_USER_PREFERENCES,
+  type InstalledCourseRecord,
+  type ScheduleDaySchema,
+  type ScheduleProfile,
+} from '@/types';
 import type { z } from 'zod';
 
 type ScheduleDay = z.infer<typeof ScheduleDaySchema>;
@@ -214,6 +226,13 @@ export function OverviewPage() {
     [],
   );
   const scheduleProfile = useLiveQuery(() => loadScheduleProfile(), [], null);
+  const v2Preferences = useLiveQuery(
+    () => loadV2Preferences(),
+    [],
+    DEFAULT_V2_USER_PREFERENCES,
+  );
+  const coursePrefs = getCourseStudyPrefs(v2Preferences, cid);
+  const allowedChapterSet = resolveAllowedChapterSet(coursePrefs);
 
   const favSet = useMemo(() => new Set(favorites.map((f) => f.question_id)), [favorites]);
   const courseMap = useMemo(() => new Map(courses.map((c) => [c.id, c])), [courses]);
@@ -295,11 +314,12 @@ export function OverviewPage() {
     }
   }
 
+  const effectiveQuestions = filterQuestionsByLearnedChapters(questions, allowedChapterSet);
   const coveragePct = questions.length > 0 ? Math.round((doneCount / questions.length) * 100) : 0;
   const coursePlans = allPlans.filter((p) => p.course_id === cid);
   const pressure = computeCoursePressureStats({
     course: activeCourse,
-    questions,
+    questions: effectiveQuestions,
     plans: coursePlans,
     latestMap,
     deferredTasks: courseDeferredTasks,
@@ -405,6 +425,7 @@ export function OverviewPage() {
                 本科剩余未做 <strong className="font-semibold text-white">{pressure.unattemptedCount}</strong> 题 ·
                 当前日均 <strong className="font-semibold text-white">{pressure.dailyAverage}</strong> 题
                 {pressure.deferredPendingCount > 0 ? ` · 含顺延待补 ${pressure.deferredPendingCount} 题` : ''}
+                {allowedChapterSet ? ' · 已学门控' : ''}
               </p>
 
               {showCourseInfo && (
@@ -781,13 +802,58 @@ export function OverviewPage() {
         </section>
       )}
 
-      {/* 三、章节目录：双列卡片 + 深色墨水质感 TideProgress */}
+      {/* 三、章节目录：双列卡片 + 深色墨水质感 TideProgress + 已学进度门控快捷开关 */}
       <section className="rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(15,23,42,0.04)] sm:p-6">
-        <div className="mb-4 flex items-center justify-between">
-          <h3 className="text-sm font-bold text-slate-900">章节目录与掌握进度</h3>
-          <span className="inline-flex items-center gap-1 text-xs text-slate-500 tabular-nums">
-            <Clock className="h-3.5 w-3.5" /> 共 {chapters.length} 章
-          </span>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h3 className="text-sm font-bold text-slate-900">章节目录与掌握进度</h3>
+            <span className="inline-flex items-center gap-1 text-xs text-slate-500 tabular-nums">
+              <Clock className="h-3.5 w-3.5" /> 共 {chapters.length} 章
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={async () => {
+              if (!cid) return;
+              const nextEnabled = !coursePrefs.progress_gate_enabled;
+              let nextLearned = coursePrefs.learned_chapters;
+              if (nextEnabled && nextLearned.length === 0 && chapters.length > 0) {
+                const attemptedChapters = [
+                  ...new Set(
+                    questions
+                      .filter((q) => latestMap.has(q.id))
+                      .map((q) => q.chapter_no),
+                  ),
+                ].sort((a, b) => a - b);
+                nextLearned =
+                  attemptedChapters.length > 0
+                    ? attemptedChapters
+                    : chapters
+                        .slice(0, Math.max(1, Math.ceil(chapters.length / 2)))
+                        .map((c) => c.chapter_no);
+              }
+              await updateCourseStudyPrefs(cid, {
+                progress_gate_enabled: nextEnabled,
+                learned_chapters: nextLearned,
+              });
+              showToast(
+                nextEnabled
+                  ? `已开启「已学进度门控」，点击下方章节可随时调整（已学 ${nextLearned.length} 章）`
+                  : '已关闭进度门控，恢复全章节开放',
+                'success',
+              );
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition ${
+              coursePrefs.progress_gate_enabled
+                ? 'bg-blue-600 text-white shadow-2xs'
+                : 'border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            {coursePrefs.progress_gate_enabled
+              ? `已学门控：开（${coursePrefs.learned_chapters.length}/${chapters.length} 章）`
+              : '已学门控：关（全开放）'}
+          </button>
         </div>
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -802,11 +868,17 @@ export function OverviewPage() {
             }).length;
             const pct = chQs.length > 0 ? Math.round((chMastered / chQs.length) * 100) : 0;
             const summaryText = ch.key_points_summary || ch.subtitle;
+            const gateOn = coursePrefs.progress_gate_enabled;
+            const isLearned = !gateOn || coursePrefs.learned_chapters.includes(ch.chapter_no);
 
             return (
               <div
                 key={ch.key}
-                className="flex items-center gap-3.5 rounded-2xl border border-slate-200/80 bg-slate-50/55 p-3.5 transition hover:border-slate-300/80 hover:bg-slate-50"
+                className={`flex items-center gap-3.5 rounded-2xl border p-3.5 transition ${
+                  isLearned
+                    ? 'border-slate-200/80 bg-slate-50/55 hover:border-slate-300/80 hover:bg-slate-50'
+                    : 'border-dashed border-slate-200 bg-slate-50/35 opacity-55 hover:opacity-85'
+                }`}
               >
                 <TideProgress
                   value={pct}
@@ -816,8 +888,29 @@ export function OverviewPage() {
                 />
 
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-semibold text-slate-900">
-                    第 {ch.chapter_no} 章 · {ch.title}
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 truncate text-sm font-semibold text-slate-900">
+                      第 {ch.chapter_no} 章 · {ch.title}
+                    </div>
+                    {gateOn && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!cid) return;
+                          const next = isLearned
+                            ? coursePrefs.learned_chapters.filter((n) => n !== ch.chapter_no)
+                            : [...coursePrefs.learned_chapters, ch.chapter_no].sort((a, b) => a - b);
+                          void updateCourseStudyPrefs(cid, { learned_chapters: next });
+                        }}
+                        className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
+                          isLearned
+                            ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200/80'
+                            : 'border border-slate-300 bg-white text-slate-500 hover:bg-slate-100'
+                        }`}
+                      >
+                        {isLearned ? '已学 ✓' : '未学·已过滤'}
+                      </button>
+                    )}
                   </div>
                   {summaryText && (
                     <div className="mt-0.5 line-clamp-1 text-xs text-slate-500">

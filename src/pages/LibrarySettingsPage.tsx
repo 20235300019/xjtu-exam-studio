@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   ArchiveRestore,
+  ChevronDown,
+  ChevronUp,
   Cloud,
   Download,
   FileJson,
@@ -11,6 +13,7 @@ import {
   Package,
   RefreshCw,
   Save,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Upload,
@@ -31,15 +34,22 @@ import { syncWithWebDav } from '@/services/webdav-sync';
 import {
   db,
   detectPlatform,
+  getCourseStudyPrefs,
   installCoursePack,
   loadAppSettings,
+  loadV2Preferences,
   requestPersistentStorage,
   saveAppSettings,
   uninstallCoursePack,
+  updateCourseStudyPrefs,
   type StoragePersistenceStatus,
 } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
-import { DEFAULT_APP_SETTINGS, type AppSettings } from '@/types';
+import {
+  DEFAULT_APP_SETTINGS,
+  DEFAULT_V2_USER_PREFERENCES,
+  type AppSettings,
+} from '@/types';
 
 export function LibrarySettingsPage() {
   const { activeCourseId, setActiveCourseId, showToast } = useAppStore();
@@ -63,6 +73,27 @@ export function LibrarySettingsPage() {
   const [packUrl, setPackUrl] = useState('');
   const [batchJsonText, setBatchJsonText] = useState('');
   const [showJsonImport, setShowJsonImport] = useState(false);
+  const [showV2Switches, setShowV2Switches] = useState(false);
+  const [v2CourseId, setV2CourseId] = useState('');
+
+  const v2Preferences = useLiveQuery(
+    () => loadV2Preferences(),
+    [],
+    DEFAULT_V2_USER_PREFERENCES,
+  );
+  const targetV2CourseId =
+    v2CourseId && courses.some((c) => c.id === v2CourseId)
+      ? v2CourseId
+      : activeCourseId || courses[0]?.id || '';
+  const targetCourseChapters = useLiveQuery(
+    () =>
+      targetV2CourseId
+        ? db.chapters.where('course_id').equals(targetV2CourseId).sortBy('chapter_no')
+        : [],
+    [targetV2CourseId],
+    [],
+  );
+  const targetCoursePrefs = getCourseStudyPrefs(v2Preferences, targetV2CourseId);
 
   useEffect(() => {
     loadAppSettings().then(setSettings);
@@ -249,7 +280,7 @@ export function LibrarySettingsPage() {
         <div className="flex flex-wrap items-center gap-2.5">
           <span className="text-sm font-bold text-slate-900">XJTU Exam Studio</span>
           <span className="rounded-full bg-blue-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-blue-700">
-            v1.0.2
+            v2.0.0-dev
           </span>
         </div>
         <p className="text-xs text-slate-500">
@@ -576,6 +607,195 @@ export function LibrarySettingsPage() {
             仅保存配置到本机
           </button>
         </div>
+      </section>
+
+      {/* 3.5 v2.0 扩展能力开关（合理默认 · 按需开启） */}
+      <section className="rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+              <SlidersHorizontal className="h-4 w-4 text-indigo-600" />
+              v2.0 扩展能力开关（合理默认 · 按需开启）
+            </h3>
+            <p className="mt-1 text-xs text-slate-500">
+              默认全章节开放、开箱即刷；可按课程独立开启「已学进度门控」或设定「自定义档」默认题量。
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowV2Switches((v) => !v)}
+            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+          >
+            {showV2Switches ? (
+              <>
+                收起 <ChevronUp className="h-3.5 w-3.5" />
+              </>
+            ) : (
+              <>
+                展开配置 <ChevronDown className="h-3.5 w-3.5" />
+              </>
+            )}
+          </button>
+        </div>
+
+        {showV2Switches && (
+          <div className="mt-4 space-y-4 border-t border-slate-100 pt-4">
+            {courses.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
+                请先导入至少一个课程包，再配置课程级进度门控与题量偏好。
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+                    <span>配置课程：</span>
+                    <select
+                      value={targetV2CourseId}
+                      onChange={(e) => setV2CourseId(e.target.value)}
+                      className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-900"
+                    >
+                      {courses.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+                    <span>自定义档默认题量：</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={60}
+                      value={targetCoursePrefs.custom_tier_count}
+                      onChange={(e) => {
+                        const val = Math.max(1, Math.min(60, Number(e.target.value) || 10));
+                        void updateCourseStudyPrefs(targetV2CourseId, { custom_tier_count: val });
+                      }}
+                      className="w-16 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-center text-xs font-bold"
+                    />
+                    <span className="font-normal text-slate-500">题</span>
+                  </label>
+                </div>
+
+                <div className="space-y-3 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-bold text-slate-900">
+                        已学进度门控（仅刷已学章节）
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-500">
+                        开启后，每日排班、分类题库与智能组卷将统一过滤未勾选章节。
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextEnabled = !targetCoursePrefs.progress_gate_enabled;
+                        const hasLearned = targetCoursePrefs.learned_chapters.length > 0;
+                        const defaultLearned =
+                          nextEnabled && !hasLearned && targetCourseChapters.length > 0
+                            ? targetCourseChapters
+                                .slice(0, Math.max(1, Math.ceil(targetCourseChapters.length / 2)))
+                                .map((ch) => ch.chapter_no)
+                            : targetCoursePrefs.learned_chapters;
+                        void updateCourseStudyPrefs(targetV2CourseId, {
+                          progress_gate_enabled: nextEnabled,
+                          learned_chapters: defaultLearned,
+                        });
+                      }}
+                      className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                        targetCoursePrefs.progress_gate_enabled
+                          ? 'bg-blue-600 text-white shadow-2xs'
+                          : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {targetCoursePrefs.progress_gate_enabled ? '已开启（点击关闭）' : '已关闭（点击开启）'}
+                    </button>
+                  </div>
+
+                  {targetCoursePrefs.progress_gate_enabled && (
+                    <div className="space-y-2 border-t border-slate-200/70 pt-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <span className="font-semibold text-slate-700">
+                          已学章节（{targetCoursePrefs.learned_chapters.length} / {targetCourseChapters.length}）：
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void updateCourseStudyPrefs(targetV2CourseId, {
+                                learned_chapters: targetCourseChapters.map((c) => c.chapter_no),
+                              })
+                            }
+                            className="rounded-lg border border-slate-200 bg-white px-2 py-1 font-medium text-slate-700 hover:bg-slate-100"
+                          >
+                            全选
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void updateCourseStudyPrefs(targetV2CourseId, {
+                                learned_chapters: targetCourseChapters
+                                  .slice(0, Math.max(1, Math.ceil(targetCourseChapters.length / 2)))
+                                  .map((c) => c.chapter_no),
+                              })
+                            }
+                            className="rounded-lg border border-slate-200 bg-white px-2 py-1 font-medium text-slate-700 hover:bg-slate-100"
+                          >
+                            仅选前一半
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void updateCourseStudyPrefs(targetV2CourseId, {
+                                learned_chapters: [],
+                              })
+                            }
+                            className="rounded-lg border border-slate-200 bg-white px-2 py-1 font-medium text-rose-600 hover:bg-rose-50"
+                          >
+                            清空
+                          </button>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {targetCourseChapters.map((ch) => {
+                          const checked = targetCoursePrefs.learned_chapters.includes(ch.chapter_no);
+                          return (
+                            <button
+                              key={ch.key}
+                              type="button"
+                              onClick={() => {
+                                const next = checked
+                                  ? targetCoursePrefs.learned_chapters.filter(
+                                      (n) => n !== ch.chapter_no,
+                                    )
+                                  : [...targetCoursePrefs.learned_chapters, ch.chapter_no].sort(
+                                      (a, b) => a - b,
+                                    );
+                                void updateCourseStudyPrefs(targetV2CourseId, {
+                                  learned_chapters: next,
+                                });
+                              }}
+                              className={`rounded-xl border px-2.5 py-1 text-xs font-medium transition ${
+                                checked
+                                  ? 'border-blue-600 bg-blue-600 text-white'
+                                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+                              }`}
+                            >
+                              {checked ? '✓ ' : ''}第{ch.chapter_no}章 · {ch.title}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        )}
       </section>
 
       {/* 4. 开发者工具：JSON 批量批改入库 */}

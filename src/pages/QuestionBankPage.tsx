@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { BookOpen, Search, ShoppingBasket, SlidersHorizontal } from 'lucide-react';
+import { resolveAllowedChapterSet } from '@/core';
 import { QuestionCard } from '@/components/question/QuestionCard';
 import { useQuestionActions } from '@/hooks/useQuestionActions';
 import { PaperBuilderPage } from '@/pages/PaperBuilderPage';
-import { db } from '@/storage';
+import { db, getCourseStudyPrefs, loadV2Preferences } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
 import { useBasketStore } from '@/stores/useBasketStore';
+import { DEFAULT_V2_USER_PREFERENCES } from '@/types';
 
 const PAGE_SIZE = 30;
 
@@ -25,13 +27,28 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
   const [difficulty, setDifficulty] = useState('all');
   const [mastery, setMastery] = useState('all');
   const [favoriteOnly, setFavoriteOnly] = useState(false);
+  const [includeUnlearned, setIncludeUnlearned] = useState(false);
   const [keyword, setKeyword] = useState('');
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
 
   // 切换筛选条件或学科时重置分页
   useEffect(() => {
     setVisibleLimit(PAGE_SIZE);
-  }, [activeCourseId, chapter, qType, examType, difficulty, mastery, favoriteOnly, keyword]);
+  }, [
+    activeCourseId,
+    chapter,
+    qType,
+    examType,
+    difficulty,
+    mastery,
+    favoriteOnly,
+    includeUnlearned,
+    keyword,
+  ]);
+
+  useEffect(() => {
+    setIncludeUnlearned(false);
+  }, [activeCourseId]);
 
   const course = useLiveQuery(
     () => (activeCourseId ? db.courses.get(activeCourseId) : undefined),
@@ -69,6 +86,21 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
 
   const favSet = useMemo(() => new Set(favorites.map((f) => f.question_id)), [favorites]);
   const basketList = byCourse[activeCourseId] ?? [];
+  const v2Preferences = useLiveQuery(
+    () => loadV2Preferences(),
+    [],
+    DEFAULT_V2_USER_PREFERENCES,
+  );
+  const coursePrefs = getCourseStudyPrefs(v2Preferences, activeCourseId);
+  const savedAllowedSet = resolveAllowedChapterSet(coursePrefs);
+  const activeAllowedSet = includeUnlearned ? null : savedAllowedSet;
+  const visibleChapters = useMemo(
+    () =>
+      activeAllowedSet
+        ? chapters.filter((c) => activeAllowedSet.has(c.chapter_no))
+        : chapters,
+    [chapters, activeAllowedSet],
+  );
 
   const {
     latestMap,
@@ -93,6 +125,7 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
 
     return questions
       .filter((q) => {
+        if (activeAllowedSet && !activeAllowedSet.has(q.chapter_no)) return false;
         if (chapter !== 'all' && String(q.chapter_no) !== chapter) return false;
         if (qType !== 'all' && q.q_type !== qType) return false;
         if (examType !== 'all' && q.exam_type !== examType) return false;
@@ -129,6 +162,7 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
     keyword,
     favSet,
     latestMap,
+    activeAllowedSet,
   ]);
 
   if (!activeCourseId) {
@@ -208,6 +242,27 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
             </div>
           )}
 
+      {/* 已学进度门控提示条 */}
+      {savedAllowedSet && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-200/80 bg-blue-50/85 px-4 py-2.5 text-xs text-blue-950">
+          <span>
+            {includeUnlearned
+              ? `当前已临时放开未学章节（题库共 ${chapters.length} 章）`
+              : `已学进度门控已开启：仅展示已学 ${savedAllowedSet.size}/${chapters.length} 章题目`}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setIncludeUnlearned((v) => !v);
+              setChapter('all');
+            }}
+            className="rounded-xl border border-blue-300 bg-white px-3 py-1 font-semibold text-blue-700 hover:bg-blue-100"
+          >
+            {includeUnlearned ? '仅看已学章节' : '临时查看全部章节'}
+          </button>
+        </div>
+      )}
+
       {/* 筛选栏 */}
       <div className="grid grid-cols-2 gap-2.5 rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(15,23,42,0.04)] md:grid-cols-7">
         <div className="relative col-span-2">
@@ -227,7 +282,7 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
           className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs"
         >
           <option value="all">全部章节</option>
-          {chapters.map((c) => (
+          {visibleChapters.map((c) => (
             <option key={c.key} value={String(c.chapter_no)}>
               第{c.chapter_no}章 · {c.title}
             </option>
