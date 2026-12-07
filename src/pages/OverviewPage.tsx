@@ -253,6 +253,17 @@ export function OverviewPage() {
     favoriteIds: favSet,
   });
 
+  const todayYmd = getLocalDateString();
+  const examCountdown = useMemo(
+    () => computeExamCountdown(coursePrefs.exam_date, todayYmd),
+    [coursePrefs.exam_date, todayYmd],
+  );
+  const heatmapAttempts = heatmapScope === 'course' ? attemptsDesc : allAttempts;
+  const heatmap = useMemo(
+    () => buildDailyHeatmap(heatmapAttempts, todayYmd, 14),
+    [heatmapAttempts, todayYmd],
+  );
+
   const handleLoadDemo = async () => {
     const res = await installCoursePack(DEMO_COURSE_PACK);
     setActiveCourseId(res.courseId);
@@ -334,16 +345,6 @@ export function OverviewPage() {
 
   const courseTheme = getCourseVisualTheme(activeCourse);
   const mascot = getCourseMascot(activeCourse);
-  const todayYmd = getLocalDateString();
-  const examCountdown = useMemo(
-    () => computeExamCountdown(coursePrefs.exam_date, todayYmd),
-    [coursePrefs.exam_date, todayYmd],
-  );
-  const heatmapAttempts = heatmapScope === 'course' ? attemptsDesc : allAttempts;
-  const heatmap = useMemo(
-    () => buildDailyHeatmap(heatmapAttempts, todayYmd, 14),
-    [heatmapAttempts, todayYmd],
-  );
   const activeHeatmapDate = hoveredHeatmapDate ?? selectedHeatmapDate ?? todayYmd;
   const activeHeatmapCell =
     heatmap.cells.find((c) => c.date === activeHeatmapDate) ??

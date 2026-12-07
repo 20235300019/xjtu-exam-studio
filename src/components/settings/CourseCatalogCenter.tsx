@@ -398,7 +398,7 @@ export function CourseCatalogCenter({
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="搜索课程名 / 简称 / 代码 / 关键词"
-                    className="min-h-9 w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 pr-3 pl-8 text-xs focus:border-blue-500 focus:bg-white focus:outline-none"
+                    className="min-h-9 w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 pr-3 pl-8 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-400 dark:focus:bg-slate-800"
                   />
                 </div>
               </div>
@@ -564,7 +564,7 @@ export function CourseCatalogCenter({
 
               {/* 底部悬浮操作条 */}
               {(selectedPackIds.size > 0 || installing) && (
-                <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200/80 bg-white/95 px-4 py-3 shadow-[0_8px_28px_rgba(15,23,42,0.12)] backdrop-blur-md">
+                <div className="sticky bottom-20 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200/80 bg-white/95 px-4 py-3 shadow-[0_8px_28px_rgba(15,23,42,0.12)] backdrop-blur-md md:bottom-4 dark:border-blue-800/70 dark:bg-slate-900/95">
                   <div className="min-w-0 flex-1">
                     {installing && installProgress ? (
                       <div className="space-y-1.5">

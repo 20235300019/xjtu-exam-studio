@@ -147,7 +147,7 @@ export function App() {
     <>
       <div className="print:hidden">
         <AppShell courses={courses}>
-          <ErrorBoundary>
+          <ErrorBoundary key={activeView}>
             <Suspense fallback={<PageLoadingFallback />}>{renderPage()}</Suspense>
           </ErrorBoundary>
 

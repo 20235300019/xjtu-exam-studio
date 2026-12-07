@@ -959,50 +959,6 @@ export function LibrarySettingsPage() {
         </div>
       </section>
 
-      {/* 0.2 刷题偏好设置 */}
-      <section className="rounded-3xl bg-white px-6 py-4 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">刷题偏好</h2>
-            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              「粗心」快速打卡时跳过错因胶囊弹窗，直接入库并弹出轻量提示（「卡顿」与「不会」仍弹窗记录错因）。
-            </p>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={settings.skip_careless_reason_modal}
-            onClick={async () => {
-              const next = !settings.skip_careless_reason_modal;
-              const saved = await saveAppSettings({ skip_careless_reason_modal: next });
-              setSettings(saved);
-              showToast(
-                next ? '已开启「粗心不弹错因框」' : '已关闭「粗心不弹错因框」',
-                'info',
-              );
-            }}
-            style={
-              settings.skip_careless_reason_modal
-                ? {
-                    backgroundColor: 'var(--course-accent)',
-                    color: 'var(--course-accent-contrast)',
-                  }
-                : undefined
-            }
-            className={`inline-flex shrink-0 items-center gap-2 rounded-full px-4 py-1.5 text-xs font-semibold transition ${
-              settings.skip_careless_reason_modal
-                ? 'shadow-2xs'
-                : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
-            }`}
-          >
-            <span>粗心不弹错因框</span>
-            <span className="rounded-full bg-black/10 px-2 py-0.5 text-[11px] dark:bg-white/10">
-              {settings.skip_careless_reason_modal ? '已开启' : '已关闭'}
-            </span>
-          </button>
-        </div>
-      </section>
-
       {/* 3B. 坚果云 WebDAV 云同步 & 双学辅跨域代理（进阶可选） */}
       <section className="space-y-4 rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none">
         <div className="flex flex-wrap items-start justify-between gap-2">
