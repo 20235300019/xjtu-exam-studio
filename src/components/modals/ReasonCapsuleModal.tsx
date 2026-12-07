@@ -98,28 +98,28 @@ export function ReasonCapsuleModal({
       <div
         role="dialog"
         aria-modal="true"
-        className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"
+        className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900"
       >
-        <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-5 py-4 dark:border-slate-800">
           <div>
             <h3 className={`text-sm font-bold ${meta.badgeCls}`}>{meta.title}</h3>
-            <p className="mt-1 text-xs leading-relaxed text-slate-500">
-              题目：<span className="font-mono font-semibold text-slate-700">{questionId}</span> ·{' '}
+            <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+              题目：<span className="font-mono font-semibold text-slate-700 dark:text-slate-300">{questionId}</span> ·{' '}
               {meta.tip}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="space-y-4 px-5 py-4">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
           <div>
-            <div className="mb-2 text-xs font-semibold text-slate-700">
+            <div className="mb-2 text-xs font-semibold text-slate-700 dark:text-slate-300">
               点选 1 个或多个具体原因（下次自动置顶你的高频错因）：
             </div>
             <div className="flex flex-wrap gap-2">
@@ -133,7 +133,7 @@ export function ReasonCapsuleModal({
                     className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium transition ${
                       active
                         ? meta.accentCls
-                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300 hover:bg-slate-100'
+                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
                     }`}
                   >
                     {active && <Check className="h-3 w-3" />}
@@ -153,7 +153,7 @@ export function ReasonCapsuleModal({
                 if (e.key === 'Enter') handleConfirm(false);
               }}
               placeholder="可选：补充自定义错因（多个用逗号隔开，如：特征向量忘单位化）..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs focus:border-blue-500 focus:bg-white focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:bg-slate-900"
             />
             <input
               type="text"
@@ -163,23 +163,27 @@ export function ReasonCapsuleModal({
                 if (e.key === 'Enter') handleConfirm(false);
               }}
               placeholder="可选：给自己留一句考前复盘提醒（如：下次先看行和再展开）..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs focus:border-blue-500 focus:bg-white focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:bg-slate-900"
             />
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/70 px-5 py-3">
+        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/70 px-5 py-3 dark:border-slate-800 dark:bg-slate-900/80">
           <button
             type="button"
             onClick={() => handleConfirm(true)}
-            className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+            className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
           >
             跳过理由直接入库
           </button>
           <button
             type="button"
             onClick={() => handleConfirm(false)}
-            className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-blue-700"
+            style={{
+              backgroundColor: 'var(--course-accent)',
+              color: 'var(--course-accent-contrast)',
+            }}
+            className="rounded-xl px-4 py-2 text-xs font-semibold shadow-xs transition hover:opacity-90"
           >
             确认记录入库
           </button>

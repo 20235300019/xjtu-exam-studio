@@ -12,11 +12,11 @@ import {
 } from 'lucide-react';
 import { RichText } from '@/components/math/RichText';
 import { CopyButton } from '@/components/ui/CopyButton';
+import { launchAiTarget, resolveAiLaunchTarget } from '@/services/ai-launcher';
 import {
   archiveQaFromText,
   buildGeminiQaArchivePrompt,
   copyTextPreservingGesture,
-  openExternalGeminiUrl,
   resolveAiAskPrompt,
   savePendingAiAskDraft,
 } from '@/services/gemini-collab';
@@ -71,6 +71,7 @@ export function AskAiModal({
 
   // 提前同步保持配置在内存中，避免点击跳转时因 await 丢失 iPadOS Safari 手势
   const appSettings = useLiveQuery(() => loadAppSettings(), [], DEFAULT_APP_SETTINGS);
+  const aiTarget = useMemo(() => resolveAiLaunchTarget(appSettings), [appSettings]);
 
   useEffect(() => {
     if (!open) return;
@@ -107,18 +108,19 @@ export function AskAiModal({
 
   const runArchiveFromText = async (rawText: string) => {
     try {
+      const modelLabel = `${aiTarget.label} 协同`;
       const res = await archiveQaFromText(rawText, {
         courseId,
         fallbackQuestionId: question?.id ?? null,
         fallbackQuestionText: effectivePrompt,
         selectedText,
-        modelLabel: 'Gemini App 协同',
+        modelLabel,
         syncPitfallTag,
       });
       setAnswer(res.aiAnswer);
       setAnswerSummary(res.summary);
       setAnswerPitfallTag(res.pitfallTag);
-      setUsedModel('Gemini App 协同');
+      setUsedModel(modelLabel);
       setSavedId(res.id);
       setManualMode(false);
       setShowPreview(false);
@@ -130,8 +132,8 @@ export function AskAiModal({
     }
   };
 
-  /** 主按钮：同步复制完整上下文 + sessionStorage 暂存 + 展开粘贴归档视图 + 跳转 Gemini */
-  const handleCopyAndJumpGemini = () => {
+  /** 主按钮：同步复制完整上下文 + sessionStorage 暂存 + 展开粘贴归档视图 + 跳转所选 AI */
+  const handleCopyAndJumpAi = () => {
     const copyRes = copyTextPreservingGesture(fullContextPrompt);
     savePendingAiAskDraft({
       courseId,
@@ -147,14 +149,16 @@ export function AskAiModal({
       createdAt: nowIso(),
     });
     setManualMode(true);
-    openExternalGeminiUrl(appSettings.gemini_app_url);
+    launchAiTarget(appSettings, {
+      onFallbackHint: (msg) => showToast(msg, 'info'),
+    });
 
     if (copyRes.syncCopied) {
-      showToast('已复制完整上下文并跳转 Gemini，切回后直接粘贴即可归档！', 'success');
+      showToast(`已复制完整上下文并跳转 ${aiTarget.label}，切回后直接粘贴即可归档！`, 'success');
     } else if (copyRes.asyncCopyPromise) {
       copyRes.asyncCopyPromise.then((ok) => {
         if (ok) {
-          showToast('已复制完整上下文并跳转 Gemini，切回后直接粘贴即可归档！', 'success');
+          showToast(`已复制完整上下文并跳转 ${aiTarget.label}，切回后直接粘贴即可归档！`, 'success');
         } else {
           setCopyFallbackText(fullContextPrompt);
         }
@@ -175,7 +179,7 @@ export function AskAiModal({
     try {
       const clipText = await navigator.clipboard.readText();
       if (!clipText.trim()) {
-        showToast('剪贴板为空，请先在 Gemini 中复制回答或归档代码块', 'error');
+        showToast(`剪贴板为空，请先在 ${aiTarget.label} 中复制回答或归档代码块`, 'error');
         manualTextareaRef.current?.focus();
         return;
       }
@@ -199,16 +203,16 @@ export function AskAiModal({
       <div
         role="dialog"
         aria-modal="true"
-        className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+        className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
       >
         {/* 弹窗头部 */}
-        <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+        <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4 dark:border-slate-800">
           <div>
-            <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
-              <Sparkles className="h-4 w-4 text-blue-600" />
+            <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-slate-100">
+              <Sparkles className="h-4 w-4" style={{ color: 'var(--course-accent-fg)' }} />
               AI 课程助教 · 划词/单题追问
             </h3>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               {question
                 ? `关联题目：${question.id}（第${question.chapter_no}章 · ${question.knowledge_point}）`
                 : `课程：${courseName}`}
@@ -217,7 +221,7 @@ export function AskAiModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
           >
             <X className="h-4 w-4" />
           </button>
@@ -225,8 +229,8 @@ export function AskAiModal({
 
         <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
           {selectedText && (
-            <div className="rounded-xl border-l-4 border-indigo-500 bg-indigo-50/60 px-3.5 py-2.5 text-xs text-slate-700">
-              <div className="mb-0.5 font-semibold text-indigo-900">划选片段：</div>
+            <div className="rounded-xl border-l-4 border-indigo-500 bg-indigo-50/60 px-3.5 py-2.5 text-xs text-slate-700 dark:bg-indigo-950/40 dark:text-slate-200">
+              <div className="mb-0.5 font-semibold text-indigo-900 dark:text-indigo-300">划选片段：</div>
               <div className="line-clamp-4">{selectedText}</div>
             </div>
           )}
@@ -240,8 +244,8 @@ export function AskAiModal({
                 onClick={() => setPrompt(qp)}
                 className={`rounded-full border px-2.5 py-1 text-[11px] transition ${
                   prompt === qp
-                    ? 'border-blue-400 bg-blue-50 font-semibold text-blue-700'
-                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 hover:bg-blue-50'
+                    ? 'border-blue-400 bg-blue-50 font-semibold text-blue-700 dark:border-blue-500 dark:bg-blue-950/60 dark:text-blue-300'
+                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 hover:bg-blue-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
                 }`}
               >
                 {qp}
@@ -254,7 +258,7 @@ export function AskAiModal({
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             placeholder="输入你的追问（留空将自动按「请结合本题考点，分步讲透解题思路与易错点」提问）..."
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm focus:border-blue-500 focus:bg-white focus:outline-none"
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:bg-slate-900"
           />
 
           {/* 操作按钮栏：左下轻量次级按钮，右下主推 Gemini 协同 */}
@@ -273,7 +277,7 @@ export function AskAiModal({
               <button
                 type="button"
                 onClick={() => setManualMode((v) => !v)}
-                className="min-h-10 rounded-xl px-2 text-xs font-medium text-slate-500 hover:text-blue-600"
+                className="min-h-10 rounded-xl px-2 text-xs font-medium text-slate-500 hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400"
               >
                 {manualMode ? '收起粘贴归档' : '手动粘贴归档'}
               </button>
@@ -281,11 +285,15 @@ export function AskAiModal({
 
             <button
               type="button"
-              onClick={handleCopyAndJumpGemini}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-blue-600/20 transition hover:bg-blue-700 active:scale-[0.98]"
+              onClick={handleCopyAndJumpAi}
+              style={{
+                backgroundColor: 'var(--course-accent)',
+                color: 'var(--course-accent-contrast)',
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold shadow-sm transition hover:opacity-90 active:scale-[0.98]"
             >
               <ExternalLink className="h-3.5 w-3.5" />
-              📋 复制上下文并跳转 Gemini
+              📋 复制上下文并跳转 {aiTarget.label}
             </button>
           </div>
 
@@ -359,7 +367,7 @@ export function AskAiModal({
                 rows={5}
                 value={manualAnswer}
                 onChange={(e) => setManualAnswer(e.target.value)}
-                placeholder="支持直接粘贴 [XJTU_QA_ARCHIVE]...[/XJTU_QA_ARCHIVE] 归档块或整段 Gemini 回复；若无结构化标记则自动按纯文本普通笔记归档（保留 Markdown 与 LaTeX 公式）..."
+                placeholder={`支持直接粘贴 [XJTU_QA_ARCHIVE]...[/XJTU_QA_ARCHIVE] 归档块或整段 ${aiTarget.label} 回复；若无结构化标记则自动按纯文本普通笔记归档（保留 Markdown 与 LaTeX 公式）...`}
                 className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs leading-relaxed text-slate-800 focus:border-blue-500 focus:outline-none"
               />
 

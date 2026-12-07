@@ -173,7 +173,12 @@ export function buildGeminiCollabGradingPrompt(params: {
     energyTier = 'standard',
     exportScope = 'all',
   } = params;
-  const tierLabel = energyTier === 'minimum' ? '保底档核心筛选' : '标准档全量';
+  const tierLabel =
+    energyTier === 'minimum'
+      ? '保底档核心筛选'
+      : energyTier === 'custom'
+        ? '自定义档'
+        : '标准档全量';
   const isHandwriteOnly = exportScope === 'handwrite_only';
   const handwriteCount = isHandwriteOnly
     ? questions.filter((q) => isHandwriteQuestion(q)).length
@@ -556,6 +561,147 @@ export function extractGradingPayload(rawText: string): ParsedGradingPayload {
   };
 }
 
+export interface ManualGradeEntry {
+  questionId: string;
+  result: AttemptResult;
+  errorTags?: string[];
+}
+
+/** 统一批量提交批改/自评记录：写入 Dexie、更新遗忘曲线与计划状态，并按需刷新周末查漏补缺卷 */
+async function commitGradingRecords(params: {
+  inputs: RecordAttemptInput[];
+  primaryPlanId?: string;
+  primaryCourseId: string;
+  defaultPlanId?: string;
+  markPlanGraded: boolean;
+  refreshWeekend: boolean;
+  summary: string;
+  counts: { correct: number; careless: number; partial: number; wrong: number };
+  skippedUnanswered?: number;
+  unmatchedIds?: string[];
+  allPlans?: StudyPlanRecord[];
+}): Promise<ImportGradingResult> {
+  const {
+    inputs,
+    primaryPlanId,
+    primaryCourseId,
+    defaultPlanId,
+    markPlanGraded,
+    refreshWeekend,
+    summary,
+    counts,
+    skippedUnanswered = 0,
+    unmatchedIds = [],
+  } = params;
+  const allPlans = params.allPlans ?? (await db.study_plans.toArray());
+  const planById = new Map(allPlans.map((p) => [p.id, p]));
+
+  await recordAttemptBatch(inputs, {
+    planId: primaryPlanId,
+    courseId: primaryCourseId,
+    markPlanGraded,
+  });
+
+  // 若一次导入跨多个 plan_id，补齐其余关联计划的已批改状态
+  const targetPlanIds = [
+    ...new Set(inputs.map((i) => i.plan_id).filter((id): id is string => Boolean(id))),
+  ];
+  if (markPlanGraded) {
+    const ts = nowIso();
+    for (const pid of targetPlanIds) {
+      if (pid === primaryPlanId) continue;
+      const planMeta = planById.get(pid);
+      if (!planMeta) continue;
+      const prevPlan = await db.plan_progress.get(pid);
+      await db.plan_progress.put({
+        plan_id: pid,
+        course_id: planMeta.course_id,
+        status: 'graded',
+        dynamic_items: prevPlan?.dynamic_items,
+        dynamic_notes: prevPlan?.dynamic_notes,
+        guide_unlocked: prevPlan?.guide_unlocked,
+        updated_at: ts,
+      });
+    }
+  }
+
+  // 若在练习页当前计划下存在未确认的 PDF 提交，一并标记为已核对入库
+  if (defaultPlanId) {
+    const subs = await db.submissions.where('plan_id').equals(defaultPlanId).toArray();
+    const ts = nowIso();
+    for (const sub of subs) {
+      if (sub.status !== 'confirmed') {
+        await db.submissions.update(sub.id, {
+          status: 'confirmed',
+          updated_at: ts,
+        });
+      }
+    }
+  }
+
+  // 同步智能刷新对应周次的周末查漏补缺卷
+  const refreshedWeeks: number[] = [];
+  if (refreshWeekend) {
+    const weekTargets = new Map<string, { courseId: string; weekNo: number }>();
+    for (const pid of targetPlanIds) {
+      const p = planById.get(pid);
+      if (p && p.plan_type !== 'weekend_review') {
+        weekTargets.set(`${p.course_id}::${p.week_no}`, {
+          courseId: p.course_id,
+          weekNo: p.week_no,
+        });
+      }
+    }
+
+    for (const { courseId, weekNo } of weekTargets.values()) {
+      const weekendPlan = allPlans.find(
+        (p) => p.course_id === courseId && p.week_no === weekNo && p.plan_type === 'weekend_review',
+      );
+      if (!weekendPlan || weekendPlan.id === defaultPlanId) continue;
+
+      const weekdayPlanIds = new Set(
+        allPlans
+          .filter((p) => p.course_id === courseId && p.week_no === weekNo && p.plan_type === 'weekday_drill')
+          .map((p) => p.id),
+      );
+      const [courseQuestions, attemptsDesc, prevProgress] = await Promise.all([
+        db.questions.where('course_id').equals(courseId).toArray(),
+        getCourseAttemptsDesc(courseId),
+        db.plan_progress.get(weekendPlan.id),
+      ]);
+      const refreshed = computeWeekendRefresh({
+        weekendPlan,
+        weekdayPlanIds,
+        allQuestions: courseQuestions,
+        attemptsDesc,
+      });
+      await db.plan_progress.put({
+        plan_id: weekendPlan.id,
+        course_id: courseId,
+        status: prevProgress?.status ?? 'todo',
+        dynamic_items: refreshed.items,
+        dynamic_notes: refreshed.notes,
+        guide_unlocked: prevProgress?.guide_unlocked,
+        updated_at: nowIso(),
+      });
+      refreshedWeeks.push(weekNo);
+    }
+  }
+
+  const message = `已入库 ${inputs.length} 题：已掌握 ${counts.correct} · 粗心 ${counts.careless} · 卡顿 ${counts.partial} · 不会 ${counts.wrong}`;
+
+  return {
+    totalImported: inputs.length,
+    skippedUnanswered,
+    unmatchedIds,
+    counts,
+    summary,
+    targetPlanIds,
+    refreshedWeeks,
+    message,
+  };
+}
+
 /** 解析批改回复并统一写入 Dexie.js（attempts / review_schedules / plan_progress / 周末刷新） */
 export async function importGeminiGradingJson(
   rawText: string,
@@ -573,7 +719,6 @@ export async function importGeminiGradingJson(
     qById.set(q.id, q);
     qByLowerId.set(q.id.toLowerCase(), q);
   }
-  const planById = new Map(allPlans.map((p) => [p.id, p]));
 
   const unmatchedIds: string[] = [];
   let skippedUnanswered = 0;
@@ -622,108 +767,59 @@ export async function importGeminiGradingJson(
   const primaryPlanId = payload.planId || options.defaultPlanId || inputs[0].plan_id || undefined;
   const primaryCourseId = inputs[0].course_id;
 
-  await recordAttemptBatch(inputs, {
-    planId: primaryPlanId,
-    courseId: primaryCourseId,
+  return commitGradingRecords({
+    inputs,
+    primaryPlanId,
+    primaryCourseId,
+    defaultPlanId: options.defaultPlanId,
     markPlanGraded: shouldMarkGraded,
-  });
-
-  // 若一次导入跨多个 plan_id，补齐其余关联计划的已批改状态
-  const targetPlanIds = [...new Set(inputs.map((i) => i.plan_id).filter((id): id is string => Boolean(id)))];
-  if (shouldMarkGraded) {
-    const ts = nowIso();
-    for (const pid of targetPlanIds) {
-      if (pid === primaryPlanId) continue;
-      const planMeta = planById.get(pid);
-      if (!planMeta) continue;
-      const prevPlan = await db.plan_progress.get(pid);
-      await db.plan_progress.put({
-        plan_id: pid,
-        course_id: planMeta.course_id,
-        status: 'graded',
-        dynamic_items: prevPlan?.dynamic_items,
-        dynamic_notes: prevPlan?.dynamic_notes,
-        guide_unlocked: prevPlan?.guide_unlocked,
-        updated_at: ts,
-      });
-    }
-  }
-
-  // 若在练习页当前计划下存在未确认的 PDF 提交，一并标记为已核对入库
-  if (options.defaultPlanId) {
-    const subs = await db.submissions.where('plan_id').equals(options.defaultPlanId).toArray();
-    const ts = nowIso();
-    for (const sub of subs) {
-      if (sub.status !== 'confirmed') {
-        await db.submissions.update(sub.id, {
-          status: 'confirmed',
-          updated_at: ts,
-        });
-      }
-    }
-  }
-
-  // 同步智能刷新对应周次的周末查漏补缺卷
-  const refreshedWeeks: number[] = [];
-  if (options.refreshWeekend !== false) {
-    const weekTargets = new Map<string, { courseId: string; weekNo: number }>();
-    for (const pid of targetPlanIds) {
-      const p = planById.get(pid);
-      if (p && p.plan_type !== 'weekend_review') {
-        weekTargets.set(`${p.course_id}::${p.week_no}`, {
-          courseId: p.course_id,
-          weekNo: p.week_no,
-        });
-      }
-    }
-
-    for (const { courseId, weekNo } of weekTargets.values()) {
-      const weekendPlan = allPlans.find(
-        (p) => p.course_id === courseId && p.week_no === weekNo && p.plan_type === 'weekend_review',
-      );
-      if (!weekendPlan || weekendPlan.id === options.defaultPlanId) continue;
-
-      const weekdayPlanIds = new Set(
-        allPlans
-          .filter((p) => p.course_id === courseId && p.week_no === weekNo && p.plan_type === 'weekday_drill')
-          .map((p) => p.id),
-      );
-      const [courseQuestions, attemptsDesc, prevProgress] = await Promise.all([
-        db.questions.where('course_id').equals(courseId).toArray(),
-        getCourseAttemptsDesc(courseId),
-        db.plan_progress.get(weekendPlan.id),
-      ]);
-      const refreshed = computeWeekendRefresh({
-        weekendPlan,
-        weekdayPlanIds,
-        allQuestions: courseQuestions,
-        attemptsDesc,
-      });
-      await db.plan_progress.put({
-        plan_id: weekendPlan.id,
-        course_id: courseId,
-        status: prevProgress?.status ?? 'todo',
-        dynamic_items: refreshed.items,
-        dynamic_notes: refreshed.notes,
-        guide_unlocked: prevProgress?.guide_unlocked,
-        updated_at: nowIso(),
-      });
-      refreshedWeeks.push(weekNo);
-    }
-  }
-
-  const message = `已入库 ${inputs.length} 题：已掌握 ${counts.correct} · 粗心 ${counts.careless} · 卡顿 ${counts.partial} · 不会 ${counts.wrong}`;
-
-  return {
-    totalImported: inputs.length,
+    refreshWeekend: options.refreshWeekend !== false,
+    summary: payload.summary,
+    counts,
     skippedUnanswered,
     unmatchedIds,
+    allPlans,
+  });
+}
+
+/** 快速手动四档自评批量入库（AI 批改 JSON 解析失败或免贴 JSON 时的保底入口） */
+export async function submitManualGradingRecords(params: {
+  courseId: string;
+  planId: string;
+  entries: ManualGradeEntry[];
+  refreshWeekend?: boolean;
+  markPlanGraded?: boolean;
+}): Promise<ImportGradingResult> {
+  const { courseId, planId, entries } = params;
+  if (!entries || entries.length === 0) {
+    throw new Error('请至少为 1 道题目选择四档掌握程度');
+  }
+
+  const counts = { correct: 0, careless: 0, partial: 0, wrong: 0 };
+  const inputs: RecordAttemptInput[] = entries.map((entry) => {
+    counts[entry.result]++;
+    return {
+      question_id: entry.questionId,
+      course_id: courseId,
+      plan_id: planId,
+      result: entry.result,
+      error_tags: entry.errorTags ?? [],
+      feedback: '手动四档自评录入',
+      user_answer_summary: '',
+      pdf_ref: '',
+    };
+  });
+
+  return commitGradingRecords({
+    inputs,
+    primaryPlanId: planId,
+    primaryCourseId: courseId,
+    defaultPlanId: planId,
+    markPlanGraded: params.markPlanGraded ?? true,
+    refreshWeekend: params.refreshWeekend !== false,
+    summary: '手动四档自评批量入库',
     counts,
-    summary: payload.summary,
-    targetPlanIds,
-    refreshedWeeks,
-    message,
-  };
+  });
 }
 
 export interface ParsedQaArchive {

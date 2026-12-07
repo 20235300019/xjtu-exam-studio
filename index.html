@@ -13,8 +13,23 @@
     <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
     <title>XJTU Exam Studio · 离线优先刷题与错题复盘工作台</title>
+    <script>
+      (function () {
+        try {
+          var mode = localStorage.getItem('xjtu_exam_theme_mode') || 'system';
+          var prefersDark =
+            window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var isDark = mode === 'dark' || (mode === 'system' && prefersDark);
+          var root = document.documentElement;
+          root.classList.toggle('dark', isDark);
+          root.style.colorScheme = isDark ? 'dark' : 'light';
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', isDark ? '#0B1120' : '#F4F6F8');
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-slate-50 text-slate-900 antialiased selection:bg-blue-200/70">
+  <body class="bg-[#F4F6F8] text-slate-900 antialiased selection:bg-blue-200/70 dark:bg-[#0B1120] dark:text-slate-100 dark:selection:bg-blue-500/30">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

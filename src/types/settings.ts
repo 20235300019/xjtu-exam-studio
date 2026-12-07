@@ -1,25 +1,44 @@
+export type AiLaunchMode = 'web' | 'ios_shortcut' | 'native_scheme';
+export type ThemeMode = 'light' | 'dark' | 'system';
+
 export interface AppSettings {
+  theme_mode: ThemeMode;
   gemini_app_url: string;
+  ai_launch_mode: AiLaunchMode;
+  ai_target_label: string;
+  ai_shortcut_name: string;
+  ai_native_uri: string;
   materials_proxy_url: string;
+  catalog_url: string;
   webdav_url: string;
   webdav_username: string;
   webdav_password: string;
   webdav_path: string;
   blind_hide_meta_default: boolean;
+  skip_careless_reason_modal: boolean;
   active_course_id: string;
   last_sync_at: string;
+  auto_daily_webdav_sync: boolean;
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
+  theme_mode: 'system',
   gemini_app_url: 'https://gemini.google.com/app',
+  ai_launch_mode: 'web',
+  ai_target_label: 'Gemini',
+  ai_shortcut_name: '',
+  ai_native_uri: '',
   materials_proxy_url: '',
+  catalog_url: '',
   webdav_url: 'https://dav.jianguoyun.com/dav/',
   webdav_username: '',
   webdav_password: '',
   webdav_path: '/xjtu-exam-studio/sync-backup.examhub-backup',
   blind_hide_meta_default: true,
+  skip_careless_reason_modal: false,
   active_course_id: '',
   last_sync_at: '',
+  auto_daily_webdav_sync: false,
 };
 
 /** 全局通用错因胶囊预设（课程包可通过 reason_presets.json 追加或覆盖） */

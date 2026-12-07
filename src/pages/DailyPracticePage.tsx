@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   BatteryCharging,
@@ -9,18 +9,22 @@ import {
   ChevronUp,
   EyeOff,
   FileDown,
+  Focus,
   Forward,
   Layers,
   RefreshCw,
 } from 'lucide-react';
 import {
+  applyCustomQuestionCount,
   buildNextWeekSpreadUpdates,
   buildWeekendMergedList,
   computeCoursePressureStats,
   computeWeekendRefresh,
   estimateItemsMinutes,
   filterItemsByEnergyTier,
+  filterQuestionsByLearnedChapters,
   mergeWeekdayWithDeferred,
+  resolveAllowedChapterSet,
   resolveTargetWeekendPlanId,
   selectExportQuestionsWithOriginalIndex,
   type EnergyTier,
@@ -48,13 +52,26 @@ import {
 import {
   db,
   deferRemainingPlanTasks,
+  getCourseStudyPrefs,
   loadScheduleProfile,
+  loadV2Preferences,
   nowIso,
   reassignDeferredTasks,
+  updateCourseStudyPrefs,
   updatePlanStatus,
 } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
-import type { PlanStatus, SectionTag } from '@/types';
+import {
+  DEFAULT_V2_USER_PREFERENCES,
+  type PlanStatus,
+  type SectionTag,
+} from '@/types';
+
+const FocusDrillOverlay = lazy(() =>
+  import('@/components/question/FocusDrillOverlay').then((m) => ({
+    default: m.FocusDrillOverlay,
+  })),
+);
 
 const HERO_STATUS_META: Record<PlanStatus, { label: string; cls: string }> = {
   todo: { label: '待练习', cls: 'bg-white/15 text-white/90' },
@@ -88,7 +105,8 @@ const SECTION_BANNER: Record<SectionTag, string> = {
 };
 
 export function DailyPracticePage() {
-  const { activeCourseId, selectedPlanId, setSelectedPlanId, openAskAi, showToast } = useAppStore();
+  const { activeCourseId, selectedPlanId, setSelectedPlanId, setActiveView, openAskAi, showToast } =
+    useAppStore();
   const [pendingAiDraft, setPendingAiDraft] = useState<PendingAiAskDraft | null>(() =>
     loadPendingAiAskDraft(),
   );
@@ -131,11 +149,14 @@ export function DailyPracticePage() {
   const [blindHideMeta, setBlindHideMeta] = useState(false);
   const [guideExpanded, setGuideExpanded] = useState(true);
   const [energyTier, setEnergyTier] = useState<EnergyTier>('standard');
+  const [customCount, setCustomCount] = useState<number>(10);
+  const [ignoreGate, setIgnoreGate] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'all' | 'review' | 'unattempted'>('all');
   const [weekDrawerOpen, setWeekDrawerOpen] = useState(false);
   const [exportScope, setExportScope] = useState<ExportScope>('handwrite_only');
   const [dismissedCheerPlanId, setDismissedCheerPlanId] = useState<string | null>(null);
   const [showExamPoolDrawer, setShowExamPoolDrawer] = useState(false);
+  const [focusOpen, setFocusOpen] = useState(false);
 
   const courseDeferredTasks = useLiveQuery(
     async () =>
@@ -148,6 +169,22 @@ export function DailyPracticePage() {
     [],
   );
   const scheduleProfile = useLiveQuery(() => loadScheduleProfile(), [], null);
+  const v2Preferences = useLiveQuery(
+    () => loadV2Preferences(),
+    [],
+    DEFAULT_V2_USER_PREFERENCES,
+  );
+  const coursePrefs = getCourseStudyPrefs(v2Preferences, activeCourseId);
+  const savedAllowedSet = resolveAllowedChapterSet(coursePrefs);
+  const effectiveAllowedSet = ignoreGate ? null : savedAllowedSet;
+
+  useEffect(() => {
+    setCustomCount(coursePrefs.custom_tier_count);
+  }, [activeCourseId, coursePrefs.custom_tier_count]);
+
+  useEffect(() => {
+    setIgnoreGate(false);
+  }, [activeCourseId, selectedPlanId]);
 
   const weekNumbers = useMemo(
     () => [...new Set(plans.map((p) => p.week_no))].sort((a, b) => a - b),
@@ -219,6 +256,7 @@ export function DailyPracticePage() {
   const {
     latestMap,
     basketSet,
+    hasOpenModal,
     handleRecordResult,
     handleToggleFavorite,
     handleToggleBasket,
@@ -244,8 +282,8 @@ export function DailyPracticePage() {
   const deferredFromHere = courseDeferredTasks.filter((d) => d.from_day === activePlan.id);
   const isDeferredClosed = deferredFromHere.length > 0 && planStatus !== 'graded';
 
-  // 根据计划类型聚合当日题单（周末卷自动合并「本周错题/卡顿题」+「本周顺延未做题」）
-  const baseResolvedList: ScheduledQuestionEntry[] =
+  // 根据计划类型聚合当日题单（周末卷自动合并「本周错题/卡顿题」+「本周顺延未做题」，并统一应用已学进度门控）
+  const unfilteredList: ScheduledQuestionEntry[] =
     activePlan.plan_type === 'weekend_review'
       ? buildWeekendMergedList({
           weekendPlan: activePlan,
@@ -262,14 +300,43 @@ export function DailyPracticePage() {
           deferredTasks: courseDeferredTasks,
         });
 
-  // 电量档位即时过滤（保底档：按标准档 60%~70% 体量精选高频核心与全考点覆盖题）
-  const visibleList = filterItemsByEnergyTier(baseResolvedList, energyTier);
+  const baseResolvedList: ScheduledQuestionEntry[] = effectiveAllowedSet
+    ? unfilteredList.filter((entry) => effectiveAllowedSet.has(entry.question.chapter_no))
+    : unfilteredList;
+  const gateFilteredOutCount = Math.max(0, unfilteredList.length - baseResolvedList.length);
+
+  const preferredChapters = new Set(baseResolvedList.map((r) => r.question.chapter_no));
+  const customTierResult =
+    energyTier === 'custom'
+      ? applyCustomQuestionCount({
+          baseItems: baseResolvedList,
+          targetCount: customCount,
+          courseQuestions: questions,
+          latestMap,
+          allowedChapters: effectiveAllowedSet,
+          preferredChapters,
+        })
+      : null;
+
+  // 电量档位即时过滤（保底档：60%~70% 核心题；自定义档：按目标题量截断或从已学题库补齐）
+  const visibleList =
+    energyTier === 'custom' && customTierResult
+      ? customTierResult.items
+      : filterItemsByEnergyTier(baseResolvedList, energyTier);
   const minimumCount = filterItemsByEnergyTier(baseResolvedList, 'minimum').length;
   const estimatedMinutes = estimateItemsMinutes(
     visibleList,
     activePlan.target_minutes,
     energyTier === 'standard' && visibleList.length === activePlan.items.length,
   );
+
+  const handleCustomCountChange = (nextRaw: number) => {
+    const clamped = Math.max(1, Math.min(60, Math.round(nextRaw || 1)));
+    setCustomCount(clamped);
+    if (activeCourseId) {
+      void updateCourseStudyPrefs(activeCourseId, { custom_tier_count: clamped });
+    }
+  };
 
   // 周末顺延池中尚未作答的题目，以及已移入考前总复习池（EXAM_POOL）的未做题目
   const weekendDeferredEntries = baseResolvedList.filter((r) => r.originBucket === 'deferred_in');
@@ -293,9 +360,10 @@ export function DailyPracticePage() {
     })
     .filter((x): x is NonNullable<typeof x> => Boolean(x));
 
+  const gatedQuestions = filterQuestionsByLearnedChapters(questions, effectiveAllowedSet);
   const pressure = computeCoursePressureStats({
     course,
-    questions,
+    questions: gatedQuestions,
     plans,
     latestMap,
     deferredTasks: courseDeferredTasks,
@@ -437,7 +505,9 @@ export function DailyPracticePage() {
     const tierNote =
       energyTier === 'minimum'
         ? `【保底档核心筛选：共 ${visibleList.length}/${baseResolvedList.length} 题，约 ${estimatedMinutes} 分钟】`
-        : '';
+        : energyTier === 'custom'
+          ? `【自定义档：共 ${visibleList.length} 题（目标 ${customCount} 题），约 ${estimatedMinutes} 分钟】`
+          : '';
     const exportMinutes =
       exportScope === 'handwrite_only'
         ? estimateItemsMinutes(selectedItems.map(({ entry }) => entry))
@@ -494,7 +564,7 @@ export function DailyPracticePage() {
 
   return (
     <div className="space-y-5">
-      {/* iPad 内存回收重载后的「待归档 Gemini 追问」轻量恢复条 */}
+      {/* iPad 内存回收重载后的「待归档 AI 追问」轻量恢复条 */}
       {pendingAiDraft && (
         <div className="no-print flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-indigo-200 bg-indigo-50/90 px-4 py-2.5 text-xs text-indigo-950 shadow-[0_2px_10px_rgba(79,70,229,0.08)]">
           <span className="font-medium">
@@ -502,7 +572,7 @@ export function DailyPracticePage() {
             <strong className="font-mono text-indigo-800">
               [{pendingAiDraft.questionId || pendingAiDraft.questionTitle}]
             </strong>{' '}
-            的 Gemini 追问待归档
+            的 AI 追问待归档
           </span>
           <div className="flex shrink-0 items-center gap-2">
             <button
@@ -710,39 +780,106 @@ export function DailyPracticePage() {
           </div>
 
           {/* 电量档位切换条 */}
-          <div className="no-print relative z-10 mb-4 flex flex-wrap items-center justify-between gap-2.5 border-b border-white/10 pb-3.5 pr-20 sm:pr-28">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white/85">
-              <BatteryCharging className="h-4 w-4 text-emerald-300" />
-              电量档位
-            </span>
-            <PlanPicker
-              name="daily-energy-tier"
-              value={energyTier}
-              onChange={(val) => setEnergyTier(val as EnergyTier)}
-              options={[
-                {
-                  value: 'standard',
-                  title: '标准档',
-                  subtitle: `全量 ${baseResolvedList.length} 题`,
-                },
-                {
-                  value: 'minimum',
-                  title: '保底档',
-                  subtitle: `核心 ${minimumCount} 题`,
-                  badge: '省力',
-                },
-              ]}
-              className="w-full sm:w-auto sm:min-w-72"
-            />
-          </div>
+          <div className="no-print relative z-10 mb-4 space-y-2.5 border-b border-white/10 pb-3.5 pr-20 sm:pr-28">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white/85">
+                  <BatteryCharging className="h-4 w-4 text-emerald-300" />
+                  电量档位
+                </span>
+                <PlanPicker
+                  name="daily-energy-tier"
+                  value={energyTier}
+                  onChange={(val) => setEnergyTier(val as EnergyTier)}
+                  options={[
+                    {
+                      value: 'standard',
+                      title: '标准档',
+                      subtitle: `全量 ${baseResolvedList.length} 题`,
+                    },
+                    {
+                      value: 'minimum',
+                      title: '保底档',
+                      subtitle: `核心 ${minimumCount} 题`,
+                      badge: '省力',
+                    },
+                    {
+                      value: 'custom',
+                      title: '自定义档',
+                      subtitle: `目标 ${customCount} 题`,
+                      badge: '自由',
+                    },
+                  ]}
+                  className="w-full sm:w-auto sm:min-w-96"
+                />
+              </div>
 
-          <span className="text-xs font-medium text-white/80">
-            {energyTier === 'minimum'
-              ? `共 ${visibleList.length}/${baseResolvedList.length} 题 · 约 ${estimatedMinutes} 分钟 · 覆盖本章核心拿分点`
-              : `全量 ${visibleList.length} 题 · 预计 ${estimatedMinutes} 分钟`}
-          </span>
-        </div>
+              <span className="text-xs font-medium text-white/80">
+                {energyTier === 'minimum'
+                  ? `共 ${visibleList.length}/${baseResolvedList.length} 题 · 约 ${estimatedMinutes} 分钟 · 覆盖本章核心拿分点`
+                  : energyTier === 'custom'
+                    ? `共 ${visibleList.length} 题 · 约 ${estimatedMinutes} 分钟${
+                        customTierResult?.truncatedCount
+                          ? ` · 优先级精选截断 ${customTierResult.truncatedCount} 题`
+                          : customTierResult?.supplementedCount
+                            ? ` · 已学题库补齐 +${customTierResult.supplementedCount} 题`
+                            : ''
+                      }`
+                    : `全量 ${visibleList.length} 题 · 预计 ${estimatedMinutes} 分钟`}
+              </span>
+            </div>
+
+            {energyTier === 'custom' && (
+              <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-white/15 bg-white/10 px-3 py-2 text-xs text-white backdrop-blur-md">
+                <span className="font-semibold text-white/90">目标题量：</span>
+                <div className="inline-flex items-center overflow-hidden rounded-xl border border-white/20 bg-slate-950/35">
+                  <button
+                    type="button"
+                    onClick={() => handleCustomCountChange(customCount - 1)}
+                    className="px-2.5 py-1 font-bold text-white/85 hover:bg-white/15"
+                    aria-label="减少题量"
+                  >
+                    −
+                  </button>
+                  <input
+                    type="number"
+                    min={1}
+                    max={60}
+                    value={customCount}
+                    onChange={(e) => handleCustomCountChange(Number(e.target.value) || 1)}
+                    className="w-12 bg-transparent py-1 text-center font-mono text-xs font-bold text-white focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleCustomCountChange(customCount + 1)}
+                    className="px-2.5 py-1 font-bold text-white/85 hover:bg-white/15"
+                    aria-label="增加题量"
+                  >
+                    +
+                  </button>
+                </div>
+                <div className="flex flex-wrap items-center gap-1">
+                  {[5, 10, 15, 20].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => handleCustomCountChange(preset)}
+                      className={`rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
+                        customCount === preset
+                          ? 'bg-white text-slate-900'
+                          : 'bg-white/15 text-white/85 hover:bg-white/25'
+                      }`}
+                    >
+                      {preset} 题
+                    </button>
+                  ))}
+                </div>
+                <span className="text-[11px] text-white/75">
+                  少于标准档时优先保核心考点，多于标准档时从已学题库智能补题
+                </span>
+              </div>
+            )}
+          </div>
 
         <div className="flex flex-col gap-4">
           <div>
@@ -877,6 +1014,33 @@ export function DailyPracticePage() {
         </div>
       </div>
 
+      {/* 已学进度门控提示条（仅当门控开启且过滤了题目或用户临时忽略时展示） */}
+      {savedAllowedSet && (gateFilteredOutCount > 0 || ignoreGate) && (
+        <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-200/80 bg-blue-50/85 px-4 py-2.5 text-xs text-blue-950">
+          <span>
+            {ignoreGate
+              ? `已临时忽略「已学进度门控」，当前显示本任务全部 ${unfilteredList.length} 题。`
+              : `已学进度门控生效中（已勾选 ${savedAllowedSet.size} 章）：已自动过滤 ${gateFilteredOutCount} 道未学章节题。`}
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIgnoreGate((v) => !v)}
+              className="rounded-xl border border-blue-300 bg-white px-3 py-1 font-semibold text-blue-700 hover:bg-blue-100"
+            >
+              {ignoreGate ? '恢复门控过滤' : '本卷临时查看全部'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveView('overview')}
+              className="rounded-xl bg-blue-600 px-3 py-1 font-semibold text-white hover:bg-blue-700"
+            >
+              管理已学章节
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* 保底档或已顺延结单后的温和提示卡片 */}
       {(energyTier === 'minimum' || isDeferredClosed) && (
         <div className="no-print flex items-center gap-3.5 rounded-3xl bg-amber-50/75 px-5 py-3.5 shadow-[0_2px_12px_rgba(245,158,11,0.06)]">
@@ -902,8 +1066,8 @@ export function DailyPracticePage() {
 
       {/* 周末查漏补缺：顺延缓冲池兜底调度栏 */}
       {activePlan.plan_type === 'weekend_review' && weekendDeferredEntries.length > 0 && (
-        <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-amber-50/85 px-5 py-4 text-xs shadow-[0_2px_14px_rgba(245,158,11,0.07)]">
-          <div className="text-amber-900">
+        <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-amber-50/85 px-5 py-4 text-xs shadow-[0_2px_14px_rgba(245,158,11,0.07)] dark:border dark:border-amber-800/50 dark:bg-amber-950/30 dark:shadow-none">
+          <div className="text-amber-900 dark:text-amber-200">
             <span className="font-bold">📥 周中顺延缓冲池：</span>
             本周顺延过来 <strong>{weekendDeferredEntries.length}</strong> 题（其中{' '}
             <strong>{weekendDeferredPendingIds.length}</strong> 题尚未作答）。若周末做不完可随时转移：
@@ -913,7 +1077,7 @@ export function DailyPracticePage() {
               type="button"
               onClick={handleSpreadDeferredToNextWeek}
               disabled={weekendDeferredPendingIds.length === 0}
-              className="inline-flex items-center gap-1 rounded-2xl bg-white px-3.5 py-2 font-semibold text-amber-800 shadow-2xs transition hover:bg-amber-100 disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-2xl bg-white px-3.5 py-2 font-semibold text-amber-800 shadow-2xs transition hover:bg-amber-100 disabled:opacity-50 dark:bg-slate-900 dark:text-amber-300 dark:hover:bg-slate-800"
             >
               <CalendarPlus className="h-3.5 w-3.5" />
               分摊到下周
@@ -922,7 +1086,7 @@ export function DailyPracticePage() {
               type="button"
               onClick={handleMoveDeferredToExamPool}
               disabled={weekendDeferredPendingIds.length === 0}
-              className="inline-flex items-center gap-1 rounded-2xl bg-white px-3.5 py-2 font-semibold text-indigo-700 shadow-2xs transition hover:bg-indigo-50 disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-2xl bg-white px-3.5 py-2 font-semibold text-indigo-700 shadow-2xs transition hover:bg-indigo-50 disabled:opacity-50 dark:bg-slate-900 dark:text-indigo-300 dark:hover:bg-slate-800"
             >
               <Layers className="h-3.5 w-3.5" />
               移入考前总复习池
@@ -945,15 +1109,15 @@ export function DailyPracticePage() {
 
       {/* 泛化的「先看再刷」前置知识点讲义（支持折叠与打卡） */}
       {dailyGuide && (
-        <div className="rounded-3xl bg-indigo-50/75 p-6 shadow-[0_2px_14px_rgba(79,70,229,0.05)]">
+        <div className="rounded-3xl bg-indigo-50/75 p-6 shadow-[0_2px_14px_rgba(79,70,229,0.05)] dark:border dark:border-indigo-900/50 dark:bg-indigo-950/30 dark:shadow-none">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-indigo-900">
-              <BookMarked className="h-4 w-4 text-indigo-600" />
+            <div className="flex items-center gap-2 text-indigo-900 dark:text-indigo-200">
+              <BookMarked className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
               <h3 className="text-sm font-bold">
                 先看再刷 · {dailyGuide.title}（约 {dailyGuide.read_minutes} 分钟）
               </h3>
               {guideUnlocked && (
-                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
                   ✓ 已读完打卡
                 </span>
               )}
@@ -961,7 +1125,7 @@ export function DailyPracticePage() {
             <button
               type="button"
               onClick={() => setGuideExpanded((v) => !v)}
-              className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-xs font-semibold text-indigo-700"
+              className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-xs font-semibold text-indigo-700 dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300"
             >
               {guideExpanded ? (
                 <>
@@ -978,21 +1142,21 @@ export function DailyPracticePage() {
           {guideExpanded && (
             <div className="mt-3 space-y-3">
               {dailyGuide.sections.map((sec, idx) => (
-                <div key={idx} className="rounded-xl bg-white/90 p-3.5 text-sm shadow-2xs">
+                <div key={idx} className="rounded-xl bg-white/90 p-3.5 text-sm shadow-2xs dark:bg-slate-900/80">
                   {(sec.heading || sec.title) && (
-                    <div className="mb-1 font-semibold text-slate-900">
+                    <div className="mb-1 font-semibold text-slate-900 dark:text-slate-100">
                       <RichText text={sec.heading || sec.title || ''} />
                     </div>
                   )}
                   {(sec.body || sec.content) && (
-                    <RichText text={sec.body || sec.content || ''} className="text-slate-700" />
+                    <RichText text={sec.body || sec.content || ''} className="text-slate-700 dark:text-slate-300" />
                   )}
                 </div>
               ))}
               {dailyGuide.checklist.length > 0 && (
-                <div className="rounded-xl border border-indigo-200/80 bg-white p-3.5 text-xs">
-                  <div className="mb-1.5 font-bold text-indigo-900">刷前速记口诀核对：</div>
-                  <ul className="space-y-1 text-slate-700">
+                <div className="rounded-xl border border-indigo-200/80 bg-white p-3.5 text-xs dark:border-indigo-800/60 dark:bg-slate-900/80">
+                  <div className="mb-1.5 font-bold text-indigo-900 dark:text-indigo-200">刷前速记口诀核对：</div>
+                  <ul className="space-y-1 text-slate-700 dark:text-slate-300">
                     {dailyGuide.checklist.map((item, i) => (
                       <li key={i} className="flex items-start gap-1.5">
                         <span className="text-indigo-600">•</span>
@@ -1019,7 +1183,7 @@ export function DailyPracticePage() {
 
       {/* 批改后快速复盘工具栏 + 题目列表（随电量档位与周末合并/顺延缓冲池实时更新） */}
       {visibleList.length === 0 ? (
-        <div className="rounded-3xl bg-white p-8 text-center text-sm text-slate-500 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
+        <div className="rounded-3xl bg-white p-8 text-center text-sm text-slate-500 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:text-slate-400 dark:shadow-none">
           {energyTier === 'minimum' ? (
             <div className="space-y-3">
               <p>当前「保底档」暂无可展示题目。</p>
@@ -1030,6 +1194,28 @@ export function DailyPracticePage() {
               >
                 切回标准档查看全部 {baseResolvedList.length} 题
               </button>
+            </div>
+          ) : savedAllowedSet && gateFilteredOutCount > 0 ? (
+            <div className="space-y-3">
+              <p>
+                本任务原有 {unfilteredList.length} 题，但均属于当前未勾选的章节（已学进度门控过滤）。
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIgnoreGate(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                >
+                  本卷临时查看全部 {unfilteredList.length} 题
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveView('overview')}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  去总览勾选已学章节
+                </button>
+              </div>
             </div>
           ) : (
             <p>本任务暂无题目。</p>
@@ -1073,15 +1259,23 @@ export function DailyPracticePage() {
           return (
             <div className="space-y-4">
               {/* 紧凑快筛栏 + 迷你题号跳板 */}
-              <div className="no-print flex flex-wrap items-center justify-between gap-2.5 rounded-3xl bg-white px-4 py-3 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
+              <div className="no-print flex flex-wrap items-center justify-between gap-2.5 rounded-3xl bg-white px-4 py-3 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => setStatusFilter('all')}
+                    style={
+                      statusFilter === 'all'
+                        ? {
+                            backgroundColor: 'var(--course-accent)',
+                            color: 'var(--course-accent-contrast)',
+                          }
+                        : undefined
+                    }
                     className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
                       statusFilter === 'all'
-                        ? 'bg-slate-900 text-white shadow-xs'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80'
+                        ? 'shadow-xs'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
                     }`}
                   >
                     全部 ({indexedList.length})
@@ -1092,7 +1286,7 @@ export function DailyPracticePage() {
                     className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
                       statusFilter === 'review'
                         ? 'bg-amber-500 text-white shadow-xs'
-                        : 'bg-amber-50 text-amber-800 hover:bg-amber-100'
+                        : 'bg-amber-50 text-amber-800 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300 dark:hover:bg-amber-900/50'
                     }`}
                   >
                     仅看错题与卡顿 ({reviewCount})
@@ -1103,17 +1297,29 @@ export function DailyPracticePage() {
                     className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
                       statusFilter === 'unattempted'
                         ? 'bg-blue-600 text-white shadow-xs'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
                     }`}
                   >
                     未做 ({unattemptedCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFocusOpen(true)}
+                    style={{
+                      backgroundColor: 'var(--course-accent)',
+                      color: 'var(--course-accent-contrast)',
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold shadow-xs transition hover:opacity-90"
+                  >
+                    <Focus className="h-3.5 w-3.5" />
+                    进入专注刷题
                   </button>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5" aria-label="迷你题号跳板">
                   {indexedList.map(({ entry, indexNo }) => {
                     const res = latestMap.get(entry.question.id)?.result;
-                    let dotCls = 'bg-slate-200 text-slate-600 hover:bg-slate-300';
+                    let dotCls = 'bg-slate-200 text-slate-600 hover:bg-slate-300 dark:bg-slate-700 dark:text-slate-300 dark:hover:bg-slate-600';
                     let titleSuffix = '未做';
                     if (res === 'correct') {
                       dotCls = 'bg-emerald-500 text-white hover:bg-emerald-600';
@@ -1141,7 +1347,7 @@ export function DailyPracticePage() {
               </div>
 
               {filteredList.length === 0 ? (
-                <div className="rounded-3xl bg-white p-8 text-center text-sm text-slate-500 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
+                <div className="rounded-3xl bg-white p-8 text-center text-sm text-slate-500 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:text-slate-400 dark:shadow-none">
                   {statusFilter === 'review' && (
                     <MascotSticker
                       src={mascot.src.puzzle}
@@ -1173,10 +1379,13 @@ export function DailyPracticePage() {
                   return (
                     <div key={`${activePlan.id}-${q.id}`} className="space-y-3">
                       {showBanner && (
-                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border-l-4 border-blue-600 bg-slate-100 px-3.5 py-2 text-xs font-bold text-slate-800">
+                        <div
+                          style={{ borderLeftColor: 'var(--course-accent)' }}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border-l-4 bg-slate-100 px-3.5 py-2 text-xs font-bold text-slate-800 dark:bg-slate-800/90 dark:text-slate-100"
+                        >
                           <span>{getBannerLabel(bannerKey)}</span>
                           {bannerKey === 'weekend_deferred' && (
-                            <span className="font-medium text-amber-700">
+                            <span className="font-medium text-amber-700 dark:text-amber-300">
                               共 {weekendDeferredEntries.length} 题（未做 {weekendDeferredPendingIds.length} 题）
                             </span>
                           )}
@@ -1236,6 +1445,34 @@ export function DailyPracticePage() {
             </div>
           );
         })()
+      )}
+
+      {focusOpen && visibleList.length > 0 && (
+        <Suspense fallback={null}>
+          <FocusDrillOverlay
+            open={focusOpen}
+            title={activePlan.title}
+            questions={(statusFilter === 'all'
+              ? visibleList
+              : visibleList.filter((entry) => {
+                  const res = latestMap.get(entry.question.id)?.result;
+                  if (statusFilter === 'review') {
+                    return res === 'wrong' || res === 'partial' || res === 'careless';
+                  }
+                  return !res;
+                })
+            ).map((entry) => entry.question)}
+            latestAttemptMap={latestMap}
+            favoriteIds={favSet}
+            hideMeta={blindHideMeta}
+            hasExternalModalOpen={hasOpenModal}
+            onClose={() => setFocusOpen(false)}
+            onRecordResult={(qid, res, duration) =>
+              handleRecordResult(qid, res, activePlan.id, duration)
+            }
+            onToggleFavorite={handleToggleFavorite}
+          />
+        </Suspense>
       )}
 
       {modals}

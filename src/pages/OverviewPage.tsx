@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
+  ArrowDownUp,
   ArrowRight,
   BookOpen,
   CalendarDays,
@@ -11,11 +12,18 @@ import {
   PackagePlus,
   Sparkles,
   Target,
+  X,
 } from 'lucide-react';
-import { computeCoursePressureStats } from '@/core';
+import {
+  buildDailyHeatmap,
+  computeCoursePressureStats,
+  computeExamCountdown,
+  filterQuestionsByLearnedChapters,
+} from '@/core';
 import { MascotSticker } from '@/components/mascot/MascotSticker';
 import { getCourseMascot } from '@/components/mascot/mascot-config';
 import { QuestionCard } from '@/components/question/QuestionCard';
+import { ChapterOrderCalibrator } from '@/components/settings/ChapterOrderCalibrator';
 import { TideProgress } from '@/components/ui/TideProgress';
 import {
   WeekRangeInput,
@@ -24,6 +32,7 @@ import {
   getWeekStartDate,
   isSameDay,
 } from '@/components/ui/WeekRangeInput';
+import { useCourseData } from '@/hooks/useCourseData';
 import { useQuestionActions } from '@/hooks/useQuestionActions';
 import { DEMO_COURSE_PACK } from '@/services/demo-pack';
 import {
@@ -31,10 +40,15 @@ import {
   getLocalDateString,
   installCoursePack,
   loadScheduleProfile,
+  updateCourseStudyPrefs,
   updatePlanStatus,
 } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
-import type { InstalledCourseRecord, ScheduleDaySchema, ScheduleProfile } from '@/types';
+import {
+  type InstalledCourseRecord,
+  type ScheduleDaySchema,
+  type ScheduleProfile,
+} from '@/types';
 import type { z } from 'zod';
 
 type ScheduleDay = z.infer<typeof ScheduleDaySchema>;
@@ -150,45 +164,53 @@ function matchScheduleDayByWeekday(days: ScheduleDay[], jsDay: number): Schedule
   );
 }
 
+function formatStudyDuration(totalSeconds: number): string {
+  if (totalSeconds <= 0) return '0 分钟';
+  if (totalSeconds < 60) return `${totalSeconds} 秒`;
+  const mins = Math.round(totalSeconds / 60);
+  if (mins < 60) return `${mins} 分钟`;
+  const hours = (totalSeconds / 3600).toFixed(1);
+  return `${hours} 小时`;
+}
+
+const HEATMAP_LEVEL_OPACITY: Record<0 | 1 | 2 | 3 | 4, number> = {
+  0: 0,
+  1: 0.28,
+  2: 0.52,
+  3: 0.76,
+  4: 1,
+};
+
 export function OverviewPage() {
   const { activeCourseId, setActiveCourseId, setActiveView, jumpToPlan, showToast } = useAppStore();
   const [showDueDrawer, setShowDueDrawer] = useState(false);
   const [showCourseInfo, setShowCourseInfo] = useState(false);
+  const [showOrderModal, setShowOrderModal] = useState(false);
   const [scheduleWeek, setScheduleWeek] = useState<number | null>(null);
   const [focusedDayKey, setFocusedDayKey] = useState<string | null>(null);
+  const [editingExamDate, setEditingExamDate] = useState(false);
+  const [heatmapScope, setHeatmapScope] = useState<'course' | 'all'>('course');
+  const [selectedHeatmapDate, setSelectedHeatmapDate] = useState<string | null>(null);
+  const [hoveredHeatmapDate, setHoveredHeatmapDate] = useState<string | null>(null);
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   const courses = useLiveQuery(() => db.courses.toArray(), [], []);
   const activeCourse = courses.find((c) => c.id === activeCourseId) ?? courses[0] ?? null;
   const cid = activeCourse?.id ?? '';
 
-  const chapters = useLiveQuery(
-    () => (cid ? db.chapters.where('course_id').equals(cid).sortBy('chapter_no') : []),
-    [cid],
-    [],
-  );
-  const questions = useLiveQuery(
-    () => (cid ? db.questions.where('course_id').equals(cid).toArray() : []),
-    [cid],
-    [],
-  );
-  const attemptsDesc = useLiveQuery(
-    async () => {
-      if (!cid) return [];
-      const list = await db.attempts.where('course_id').equals(cid).toArray();
-      return list.sort((a, b) => b.created_at.localeCompare(a.created_at));
-    },
-    [cid],
-    [],
-  );
-  const favorites = useLiveQuery(
-    async () =>
-      cid
-        ? (await db.favorites.where('course_id').equals(cid).toArray()).filter((f) => !f.deleted_at)
-        : [],
-    [cid],
-    [],
-  );
+  const {
+    chapters,
+    orderedChapters,
+    hasCustomOrder,
+    questions,
+    attemptsDesc,
+    favorites,
+    favSet,
+    coursePrefs,
+    allowedChapterSet,
+    stats,
+  } = useCourseData(cid, { courseOverride: activeCourse });
+
   const dueReviews = useLiveQuery(
     async () => {
       if (!cid) return [];
@@ -203,6 +225,7 @@ export function OverviewPage() {
   );
   const allPlans = useLiveQuery(() => db.study_plans.toArray(), [], []);
   const allPlanProgress = useLiveQuery(() => db.plan_progress.toArray(), [], []);
+  const allAttempts = useLiveQuery(() => db.attempts.toArray(), [], []);
   const courseDeferredTasks = useLiveQuery(
     async () =>
       cid
@@ -214,8 +237,6 @@ export function OverviewPage() {
     [],
   );
   const scheduleProfile = useLiveQuery(() => loadScheduleProfile(), [], null);
-
-  const favSet = useMemo(() => new Set(favorites.map((f) => f.question_id)), [favorites]);
   const courseMap = useMemo(() => new Map(courses.map((c) => [c.id, c])), [courses]);
   const {
     latestMap,
@@ -231,6 +252,17 @@ export function OverviewPage() {
     attemptsDesc,
     favoriteIds: favSet,
   });
+
+  const todayYmd = getLocalDateString();
+  const examCountdown = useMemo(
+    () => computeExamCountdown(coursePrefs.exam_date, todayYmd),
+    [coursePrefs.exam_date, todayYmd],
+  );
+  const heatmapAttempts = heatmapScope === 'course' ? attemptsDesc : allAttempts;
+  const heatmap = useMemo(
+    () => buildDailyHeatmap(heatmapAttempts, todayYmd, 14),
+    [heatmapAttempts, todayYmd],
+  );
 
   const handleLoadDemo = async () => {
     const res = await installCoursePack(DEMO_COURSE_PACK);
@@ -257,49 +289,43 @@ export function OverviewPage() {
             <button
               type="button"
               onClick={() => setActiveView('library')}
-              className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-blue-700"
+              className="inline-flex min-h-10 touch-manipulation items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-blue-700"
             >
               <PackagePlus className="h-4 w-4" />
-              导入 .examhub 课程包
+              前往选课中心 / 导入课程包
             </button>
             <button
               type="button"
               onClick={handleLoadDemo}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+              className="inline-flex min-h-10 touch-manipulation items-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
             >
               <Sparkles className="h-4 w-4 text-amber-500" />
               先试玩 5 题离线演示包
             </button>
           </div>
+          <p className="mt-3 text-xs text-slate-500">
+            已托管在线 <code className="rounded bg-slate-100 px-1 py-0.5 font-mono">catalog.json</code>？进入「
+            <button
+              type="button"
+              onClick={() => setActiveView('library')}
+              className="font-semibold text-blue-600 underline-offset-2 hover:underline"
+            >
+              选课中心
+            </button>
+            」即可按学科批量勾选安装。
+          </p>
         </div>
       </div>
     );
   }
 
-  let doneCount = 0;
-  let masteredCount = 0;
-  let mistakeCount = 0;
-  let finalTotal = 0;
-  let finalDone = 0;
+  const { doneCount, masteredCount, mistakeCount, finalTotal, finalDone, coveragePct } = stats;
 
-  for (const q of questions) {
-    const att = latestMap.get(q.id);
-    if (q.exam_type === 'final') {
-      finalTotal++;
-      if (att) finalDone++;
-    }
-    if (att) {
-      doneCount++;
-      if (att.result === 'correct') masteredCount++;
-      else mistakeCount++;
-    }
-  }
-
-  const coveragePct = questions.length > 0 ? Math.round((doneCount / questions.length) * 100) : 0;
+  const effectiveQuestions = filterQuestionsByLearnedChapters(questions, allowedChapterSet);
   const coursePlans = allPlans.filter((p) => p.course_id === cid);
   const pressure = computeCoursePressureStats({
     course: activeCourse,
-    questions,
+    questions: effectiveQuestions,
     plans: coursePlans,
     latestMap,
     deferredTasks: courseDeferredTasks,
@@ -319,6 +345,12 @@ export function OverviewPage() {
 
   const courseTheme = getCourseVisualTheme(activeCourse);
   const mascot = getCourseMascot(activeCourse);
+  const activeHeatmapDate = hoveredHeatmapDate ?? selectedHeatmapDate ?? todayYmd;
+  const activeHeatmapCell =
+    heatmap.cells.find((c) => c.date === activeHeatmapDate) ??
+    heatmap.cells[heatmap.cells.length - 1] ??
+    null;
+
   const todayDate = getShanghaiToday();
   const calendarWeek = computeCalendarScheduleWeek(todayDate, scheduleProfile);
   const currentScheduleWeek = scheduleWeek ?? calendarWeek;
@@ -405,6 +437,7 @@ export function OverviewPage() {
                 本科剩余未做 <strong className="font-semibold text-white">{pressure.unattemptedCount}</strong> 题 ·
                 当前日均 <strong className="font-semibold text-white">{pressure.dailyAverage}</strong> 题
                 {pressure.deferredPendingCount > 0 ? ` · 含顺延待补 ${pressure.deferredPendingCount} 题` : ''}
+                {allowedChapterSet ? ' · 已学门控' : ''}
               </p>
 
               {showCourseInfo && (
@@ -549,16 +582,16 @@ export function OverviewPage() {
 
       {/* 遗忘曲线「今日到期复习」展开区 */}
       {showDueDrawer && dueQuestions.length > 0 && (
-        <section className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/40 p-5">
+        <section className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/40 p-5 dark:border-amber-800/60 dark:bg-amber-950/30">
           <div className="flex items-center justify-between">
-            <h3 className="flex items-center gap-1.5 text-sm font-bold text-amber-900">
-              <Flame className="h-4 w-4 text-amber-600" />
+            <h3 className="flex items-center gap-1.5 text-sm font-bold text-amber-900 dark:text-amber-200">
+              <Flame className="h-4 w-4 text-amber-600 dark:text-amber-400" />
               遗忘曲线到期队列（共 {dueQuestions.length} 题，打卡后自动安排下次间隔）
             </h3>
             <button
               type="button"
               onClick={() => setShowDueDrawer(false)}
-              className="text-xs font-semibold text-amber-700 hover:underline"
+              className="text-xs font-semibold text-amber-700 hover:underline dark:text-amber-300"
             >
               收起
             </button>
@@ -582,22 +615,273 @@ export function OverviewPage() {
         </section>
       )}
 
+      {/* 1.5 考试倒计时 + 近 14 天刷题热力图 */}
+      <section className="grid grid-cols-1 gap-4 rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none sm:p-6 lg:grid-cols-12">
+        {/* 左侧：课程考试倒计时（4 列） */}
+        <div className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-800/50 lg:col-span-4">
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-100">
+                <CalendarDays className="h-3.5 w-3.5" style={{ color: 'var(--course-accent-fg)' }} />
+                考试倒计时
+              </span>
+              <button
+                type="button"
+                onClick={() => setEditingExamDate((v) => !v)}
+                className="min-h-7 touch-manipulation rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                {editingExamDate ? '完成' : examCountdown.status === 'unset' ? '设置日期' : '修改日期'}
+              </button>
+            </div>
+
+            {!editingExamDate ? (
+              <button
+                type="button"
+                onClick={() => setEditingExamDate(true)}
+                className="mt-3 w-full touch-manipulation text-left transition hover:opacity-85"
+              >
+                {examCountdown.status === 'upcoming' && (
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="text-xs text-slate-500 dark:text-slate-400">距期末还有</span>
+                    <span
+                      className="text-3xl font-extrabold tabular-nums"
+                      style={{ color: 'var(--course-accent-fg)' }}
+                    >
+                      {examCountdown.daysLeft}
+                    </span>
+                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">天</span>
+                  </div>
+                )}
+                {examCountdown.status === 'today' && (
+                  <div
+                    className="text-xl font-extrabold"
+                    style={{ color: 'var(--course-accent-fg)' }}
+                  >
+                    今天考试 · 沉着应考！
+                  </div>
+                )}
+                {examCountdown.status === 'past' && (
+                  <div className="text-base font-bold text-slate-700 dark:text-slate-200 tabular-nums">
+                    考试已过去 {Math.abs(examCountdown.daysLeft ?? 0)} 天
+                  </div>
+                )}
+                {examCountdown.status === 'unset' && (
+                  <div className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                    点击设置本课考试日期
+                  </div>
+                )}
+              </button>
+            ) : (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <input
+                  type="date"
+                  value={coursePrefs.exam_date}
+                  onChange={async (e) => {
+                    if (!cid) return;
+                    const nextDate = e.target.value;
+                    await updateCourseStudyPrefs(cid, { exam_date: nextDate });
+                    showToast(
+                      nextDate ? `已设定考试日期：${nextDate}` : '已清除考试日期',
+                      'success',
+                    );
+                  }}
+                  className="min-h-9 flex-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                />
+                {coursePrefs.exam_date && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!cid) return;
+                      await updateCourseStudyPrefs(cid, { exam_date: '' });
+                      setEditingExamDate(false);
+                      showToast('已清除当前课程考试日期', 'info');
+                    }}
+                    className="min-h-9 touch-manipulation rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50 dark:border-slate-700 dark:bg-slate-900 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                  >
+                    清除
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 pt-2.5 text-[11px] text-slate-500 dark:border-slate-700/70 dark:text-slate-400">
+            <span className="truncate">
+              {examCountdown.examDate
+                ? `目标日：${examCountdown.examDate}`
+                : activeCourse?.exam_window || '可随 .examhub-backup 同步'}
+            </span>
+            {examCountdown.examDate && activeCourse?.exam_window && (
+              <span className="truncate text-slate-400 dark:text-slate-500">
+                {activeCourse.exam_window}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* 右侧：近 14 天刷题热力图（8 列） */}
+        <div className="flex flex-col justify-between gap-3 lg:col-span-8">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                近 14 天刷题热力图
+              </h3>
+              <span
+                className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums"
+                style={{
+                  backgroundColor: 'var(--course-accent-soft)',
+                  color: 'var(--course-accent-fg)',
+                }}
+              >
+                <Flame className="h-3 w-3" />
+                连续打卡 {heatmap.currentStreak} 天
+              </span>
+              <span className="text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                近 14 天共 {heatmap.totalAttemptsInWindow} 题 ·{' '}
+                {formatStudyDuration(heatmap.totalSecondsInWindow)}
+              </span>
+            </div>
+
+            <div className="inline-flex rounded-full bg-slate-100 p-0.5 dark:bg-slate-800">
+              {(
+                [
+                  { id: 'course', label: '当前课程' },
+                  { id: 'all', label: '全部课程' },
+                ] as const
+              ).map((opt) => {
+                const active = heatmapScope === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setHeatmapScope(opt.id)}
+                    style={
+                      active
+                        ? {
+                            backgroundColor: 'var(--course-accent)',
+                            color: 'var(--course-accent-contrast)',
+                          }
+                        : undefined
+                    }
+                    className={`min-h-7 touch-manipulation rounded-full px-3 py-0.5 text-[11px] font-semibold transition ${
+                      active
+                        ? 'shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 14 天日期色块网格（移动端 7x2，桌面端 14x1） */}
+          <div className="grid grid-cols-7 gap-2 sm:grid-cols-14">
+            {heatmap.cells.map((cell) => {
+              const isSelected = activeHeatmapCell?.date === cell.date;
+              const isToday = cell.date === todayYmd;
+              const opacity = HEATMAP_LEVEL_OPACITY[cell.level];
+              return (
+                <button
+                  key={cell.date}
+                  type="button"
+                  onClick={() => setSelectedHeatmapDate(cell.date)}
+                  onMouseEnter={() => setHoveredHeatmapDate(cell.date)}
+                  onMouseLeave={() => setHoveredHeatmapDate(null)}
+                  title={`${cell.date} · ${cell.totalCount} 题 · 掌握率 ${cell.masteryRate}%`}
+                  aria-label={`${cell.date} 作答 ${cell.totalCount} 题`}
+                  className={`group flex flex-col items-center gap-1 rounded-xl p-1 touch-manipulation transition ${
+                    isSelected
+                      ? 'ring-2 ring-slate-400/70 dark:ring-slate-500'
+                      : 'hover:bg-slate-100/70 dark:hover:bg-slate-800/60'
+                  }`}
+                >
+                  <div
+                    style={
+                      cell.level > 0
+                        ? { backgroundColor: 'var(--course-accent)', opacity }
+                        : undefined
+                    }
+                    className={`h-7 w-full rounded-lg border transition ${
+                      cell.level === 0
+                        ? 'border-slate-200/80 bg-slate-100 dark:border-slate-700/70 dark:bg-slate-800'
+                        : 'border-transparent'
+                    } ${isToday ? 'ring-1 ring-offset-1 ring-slate-400 dark:ring-offset-slate-900' : ''}`}
+                  />
+                  <span
+                    className={`text-[10px] tabular-nums ${
+                      isToday
+                        ? 'font-bold text-slate-900 dark:text-slate-100'
+                        : 'text-slate-400 dark:text-slate-500'
+                    }`}
+                  >
+                    {cell.date.slice(8)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* 选中/悬浮日期明细 + 图例 */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-xs dark:border-slate-800">
+            {activeHeatmapCell ? (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-600 tabular-nums dark:text-slate-300">
+                <span className="font-semibold text-slate-900 dark:text-slate-100">
+                  {activeHeatmapCell.date}
+                  {activeHeatmapCell.date === todayYmd ? '（今日）' : ''}
+                </span>
+                <span>
+                  作答 <strong className="text-slate-900 dark:text-white">{activeHeatmapCell.totalCount}</strong> 题
+                </span>
+                <span>
+                  掌握率 <strong className="text-slate-900 dark:text-white">{activeHeatmapCell.masteryRate}%</strong>
+                </span>
+                <span>
+                  用时 <strong className="text-slate-900 dark:text-white">{formatStudyDuration(activeHeatmapCell.totalSeconds)}</strong>
+                </span>
+              </div>
+            ) : (
+              <span className="text-slate-400 dark:text-slate-500">点击或悬浮日期格查看当日明细</span>
+            )}
+
+            <div className="flex items-center gap-1 text-[10px] text-slate-400 dark:text-slate-500">
+              <span>少</span>
+              {([0, 1, 2, 3, 4] as const).map((lvl) => (
+                <span
+                  key={lvl}
+                  style={
+                    lvl > 0
+                      ? { backgroundColor: 'var(--course-accent)', opacity: HEATMAP_LEVEL_OPACITY[lvl] }
+                      : undefined
+                  }
+                  className={`inline-block h-2.5 w-2.5 rounded-xs ${
+                    lvl === 0 ? 'bg-slate-200 dark:bg-slate-800' : ''
+                  }`}
+                />
+              ))}
+              <span>多</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* 二、日程区：顶部 7 天日期条 + 双列日程卡 + WeekRangeInput */}
       {scheduleProfile && activeScheduleDays.length > 0 && (
-        <section className="rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(15,23,42,0.04)] sm:p-6">
+        <section className="rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none sm:p-6">
           {/* 头部栏 */}
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="flex items-center gap-2 text-base font-bold text-slate-900">
-                <CalendarDays className="h-4 w-4 text-blue-600" />
+              <h3 className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-slate-100">
+                <CalendarDays className="h-4 w-4" style={{ color: 'var(--course-accent-fg)' }} />
                 <span>
                   第 {currentScheduleWeek} 周 · {selectedWeekMonth}月
                 </span>
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                   {isOddWeek ? '单周' : '双周'}
                 </span>
               </h3>
-              <p className="mt-0.5 text-xs text-slate-500">
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                 {scheduleProfile.name} · 点左侧复选框一键打卡画横线，点任务名直跳当日练习卷。
               </p>
             </div>
@@ -617,7 +901,7 @@ export function OverviewPage() {
           </div>
 
           {/* 顶部 7 天横向日期条 */}
-          <div className="grid grid-cols-7 divide-x divide-slate-200/70 overflow-hidden rounded-2xl border border-slate-200/80 bg-slate-50/40">
+          <div className="grid grid-cols-7 divide-x divide-slate-200/70 overflow-hidden rounded-2xl border border-slate-200/80 bg-slate-50/40 dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-800/40">
             {stripDates.map((item) => {
               const isFocused = item.targetDayKey !== null && focusedDayKey === item.targetDayKey;
               return (
@@ -628,15 +912,15 @@ export function OverviewPage() {
                   onClick={() => handleSelectStripDay(item.targetDayKey)}
                   className={`flex flex-col items-center justify-center gap-1 py-2.5 text-center transition ${
                     item.isToday
-                      ? 'bg-blue-50/70'
+                      ? 'bg-blue-50/70 dark:bg-blue-950/40'
                       : isFocused
-                        ? 'bg-slate-100/90'
-                        : 'hover:bg-white/90'
+                        ? 'bg-slate-100/90 dark:bg-slate-800'
+                        : 'hover:bg-white/90 dark:hover:bg-slate-800/70'
                   } disabled:cursor-default disabled:opacity-60`}
                 >
                   <span
                     className={`text-[11px] font-medium ${
-                      item.isToday ? 'font-semibold text-blue-700' : 'text-slate-500'
+                      item.isToday ? 'font-semibold text-blue-700 dark:text-blue-300' : 'text-slate-500 dark:text-slate-400'
                     }`}
                   >
                     {item.label}
@@ -644,10 +928,10 @@ export function OverviewPage() {
                   <span
                     className={`flex h-7 w-7 items-center justify-center rounded-full text-xs tabular-nums transition ${
                       item.isToday
-                        ? 'border-[1.5px] border-blue-600 bg-blue-50/90 font-bold text-blue-700 shadow-2xs'
+                        ? 'border-[1.5px] border-blue-600 bg-blue-50/90 font-bold text-blue-700 shadow-2xs dark:border-blue-400 dark:bg-blue-950/70 dark:text-blue-200'
                         : isFocused
-                          ? 'bg-slate-900 font-semibold text-white'
-                          : 'font-semibold text-slate-800'
+                          ? 'bg-slate-900 font-semibold text-white dark:bg-slate-100 dark:text-slate-900'
+                          : 'font-semibold text-slate-800 dark:text-slate-200'
                     }`}
                   >
                     {item.date.getDate()}
@@ -671,48 +955,51 @@ export function OverviewPage() {
                   ref={(el) => {
                     cardRefs.current[dayItem.day] = el;
                   }}
-                  style={isToday ? { borderColor: courseTheme.accentHex } : undefined}
+                  style={isToday ? { borderColor: 'var(--course-accent)' } : undefined}
                   className={`rounded-2xl p-4 transition ${
                     isToday
-                      ? 'border-[1.5px] bg-blue-50/35 shadow-[0_4px_16px_-6px_rgba(37,99,235,0.16)]'
+                      ? 'border-[1.5px] bg-blue-50/35 shadow-[0_4px_16px_-6px_rgba(37,99,235,0.16)] dark:bg-blue-950/25 dark:shadow-none'
                       : isFocused
-                        ? 'border-[1.5px] border-blue-400/80 bg-blue-50/20 shadow-xs'
-                        : 'border border-slate-200/80 bg-slate-50/60'
+                        ? 'border-[1.5px] border-blue-400/80 bg-blue-50/20 shadow-xs dark:bg-blue-950/20'
+                        : 'border border-slate-200/80 bg-slate-50/60 dark:border-slate-800 dark:bg-slate-800/50'
                   }`}
                 >
                   {/* 卡顶：左对齐星期与空档摘要，右对齐预计耗时 */}
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-sm font-bold text-slate-900">{dayItem.day}</span>
+                        <span className="text-sm font-bold text-slate-900 dark:text-slate-100">{dayItem.day}</span>
                         {isToday && (
                           <span
-                            style={{ backgroundColor: courseTheme.accentHex }}
-                            className="rounded-full px-2 py-0.5 text-[10px] font-bold text-white"
+                            style={{
+                              backgroundColor: 'var(--course-accent)',
+                              color: 'var(--course-accent-contrast)',
+                            }}
+                            className="rounded-full px-2 py-0.5 text-[10px] font-bold"
                           >
                             今日
                           </span>
                         )}
                       </div>
                       {dayItem.free_window ? (
-                        <div className="mt-0.5 text-[11px] font-medium text-blue-700">
+                        <div className="mt-0.5 text-[11px] font-medium text-blue-700 dark:text-blue-300">
                           {dayItem.free_window}
                         </div>
                       ) : (
                         dayItem.course_summary && (
-                          <div className="mt-0.5 text-[11px] text-slate-500">
+                          <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                             {dayItem.course_summary}
                           </div>
                         )
                       )}
                       {dayItem.free_window && dayItem.course_summary && (
-                        <div className="mt-0.5 text-[11px] text-slate-500">
+                        <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                           {dayItem.course_summary}
                         </div>
                       )}
                     </div>
 
-                    <span className="shrink-0 rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] font-medium text-slate-600 tabular-nums">
+                    <span className="shrink-0 rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] font-medium text-slate-600 tabular-nums dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
                       约 {dayItem.total_minutes} 分钟
                     </span>
                   </div>
@@ -732,8 +1019,8 @@ export function OverviewPage() {
                           key={idx}
                           className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 text-xs transition ${
                             isDone
-                              ? 'border-emerald-200 bg-emerald-50/60 text-slate-400 line-through'
-                              : 'border-slate-200/90 bg-white text-slate-800 hover:border-slate-300'
+                              ? 'border-emerald-200 bg-emerald-50/60 text-slate-400 line-through dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-slate-500'
+                              : 'border-slate-200/90 bg-white text-slate-800 hover:border-slate-300 dark:border-slate-700/80 dark:bg-slate-900/90 dark:text-slate-200 dark:hover:border-slate-600'
                           }`}
                         >
                           <span
@@ -781,17 +1068,85 @@ export function OverviewPage() {
         </section>
       )}
 
-      {/* 三、章节目录：双列卡片 + 深色墨水质感 TideProgress */}
-      <section className="rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(15,23,42,0.04)] sm:p-6">
-        <div className="mb-4 flex items-center justify-between">
-          <h3 className="text-sm font-bold text-slate-900">章节目录与掌握进度</h3>
-          <span className="inline-flex items-center gap-1 text-xs text-slate-500 tabular-nums">
-            <Clock className="h-3.5 w-3.5" /> 共 {chapters.length} 章
-          </span>
+      {/* 三、章节目录：双列卡片 + 深色墨水质感 TideProgress + 已学进度门控 & 顺序校准快捷入口 */}
+      <section className="rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none sm:p-6">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">章节目录与掌握进度</h3>
+            <span className="inline-flex items-center gap-1 text-xs text-slate-500 tabular-nums dark:text-slate-400">
+              <Clock className="h-3.5 w-3.5" /> 共 {orderedChapters.length} 章
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowOrderModal(true)}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition ${
+                hasCustomOrder
+                  ? 'bg-indigo-600 text-white shadow-2xs'
+                  : 'border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+              }`}
+            >
+              <ArrowDownUp className="h-3 w-3" />
+              {hasCustomOrder ? '已校准章节顺序' : '校准章节顺序'}
+            </button>
+
+            <button
+              type="button"
+              onClick={async () => {
+                if (!cid) return;
+                const nextEnabled = !coursePrefs.progress_gate_enabled;
+                let nextLearned = coursePrefs.learned_chapters;
+                if (nextEnabled && nextLearned.length === 0 && orderedChapters.length > 0) {
+                  const attemptedChapters = [
+                    ...new Set(
+                      questions
+                        .filter((q) => latestMap.has(q.id))
+                        .map((q) => q.chapter_no),
+                    ),
+                  ].sort((a, b) => a - b);
+                  nextLearned =
+                    attemptedChapters.length > 0
+                      ? attemptedChapters
+                      : orderedChapters
+                          .slice(0, Math.max(1, Math.ceil(orderedChapters.length / 2)))
+                          .map((c) => c.chapter_no);
+                }
+                await updateCourseStudyPrefs(cid, {
+                  progress_gate_enabled: nextEnabled,
+                  learned_chapters: nextLearned,
+                });
+                showToast(
+                  nextEnabled
+                    ? `已开启「已学进度门控」，点击下方章节可随时调整（已学 ${nextLearned.length} 章）`
+                    : '已关闭进度门控，恢复全章节开放',
+                  'success',
+                );
+              }}
+              style={
+                coursePrefs.progress_gate_enabled
+                  ? {
+                      backgroundColor: 'var(--course-accent)',
+                      color: 'var(--course-accent-contrast)',
+                    }
+                  : undefined
+              }
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition ${
+                coursePrefs.progress_gate_enabled
+                  ? 'shadow-2xs'
+                  : 'border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+              }`}
+            >
+              {coursePrefs.progress_gate_enabled
+                ? `已学门控：开（${coursePrefs.learned_chapters.length}/${orderedChapters.length} 章）`
+                : '已学门控：关（全开放）'}
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          {chapters.map((ch) => {
+          {orderedChapters.map((ch) => {
             const chQs = questions.filter((q) => q.chapter_no === ch.chapter_no);
             const chMastered = chQs.filter(
               (q) => latestMap.get(q.id)?.result === 'correct',
@@ -802,34 +1157,61 @@ export function OverviewPage() {
             }).length;
             const pct = chQs.length > 0 ? Math.round((chMastered / chQs.length) * 100) : 0;
             const summaryText = ch.key_points_summary || ch.subtitle;
+            const gateOn = coursePrefs.progress_gate_enabled;
+            const isLearned = !gateOn || coursePrefs.learned_chapters.includes(ch.chapter_no);
 
             return (
               <div
                 key={ch.key}
-                className="flex items-center gap-3.5 rounded-2xl border border-slate-200/80 bg-slate-50/55 p-3.5 transition hover:border-slate-300/80 hover:bg-slate-50"
+                className={`flex items-center gap-3.5 rounded-2xl border p-3.5 transition ${
+                  isLearned
+                    ? 'border-slate-200/80 bg-slate-50/55 hover:border-slate-300/80 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-800/50 dark:hover:border-slate-700 dark:hover:bg-slate-800'
+                    : 'border-dashed border-slate-200 bg-slate-50/35 opacity-55 hover:opacity-85 dark:border-slate-800 dark:bg-slate-800/25'
+                }`}
               >
                 <TideProgress
                   value={pct}
                   size={58}
-                  color={courseTheme.tideInk}
+                  color={activeCourse?.color || courseTheme.tideInk}
                   label={`第 ${ch.chapter_no} 章掌握进度 ${pct}%`}
                 />
 
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-semibold text-slate-900">
-                    第 {ch.chapter_no} 章 · {ch.title}
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      第 {ch.chapter_no} 章 · {ch.title}
+                    </div>
+                    {gateOn && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!cid) return;
+                          const next = isLearned
+                            ? coursePrefs.learned_chapters.filter((n) => n !== ch.chapter_no)
+                            : [...coursePrefs.learned_chapters, ch.chapter_no].sort((a, b) => a - b);
+                          void updateCourseStudyPrefs(cid, { learned_chapters: next });
+                        }}
+                        className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
+                          isLearned
+                            ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300'
+                            : 'border border-slate-300 bg-white text-slate-500 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400'
+                        }`}
+                      >
+                        {isLearned ? '已学 ✓' : '未学·已过滤'}
+                      </button>
+                    )}
                   </div>
                   {summaryText && (
-                    <div className="mt-0.5 line-clamp-1 text-xs text-slate-500">
+                    <div className="mt-0.5 line-clamp-1 text-xs text-slate-500 dark:text-slate-400">
                       {summaryText}
                     </div>
                   )}
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-                    <span className="font-medium text-slate-600 tabular-nums">
+                    <span className="font-medium text-slate-600 tabular-nums dark:text-slate-300">
                       已掌握 {chMastered} / {chQs.length} 题
                     </span>
                     {chIssue > 0 && (
-                      <span className="rounded-full border border-rose-200/70 bg-rose-50/90 px-2 py-0.5 text-[11px] font-medium text-rose-700 tabular-nums">
+                      <span className="rounded-full border border-rose-200/70 bg-rose-50/90 px-2 py-0.5 text-[11px] font-medium text-rose-700 tabular-nums dark:border-rose-800/60 dark:bg-rose-950/50 dark:text-rose-300">
                         错题 {chIssue}
                       </span>
                     )}
@@ -840,6 +1222,45 @@ export function OverviewPage() {
           })}
         </div>
       </section>
+
+      {/* 章节顺序校准轻量弹窗 */}
+      {showOrderModal && activeCourse && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowOrderModal(false);
+          }}
+        >
+          <div className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl dark:border dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-5 py-4 dark:border-slate-800">
+              <div>
+                <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  校准章节顺序 · {activeCourse.name}
+                </h4>
+                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  适配不同版次教材章节顺序，修改后立即保存并同步至全站题库、组卷与速查卡。
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowOrderModal(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-5">
+              <ChapterOrderCalibrator
+                courseId={cid}
+                courseName={activeCourse.name}
+                chapters={chapters}
+                chapterOrder={coursePrefs.chapter_order}
+                compact
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {modals}
     </div>

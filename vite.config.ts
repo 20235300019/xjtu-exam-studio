@@ -56,6 +56,19 @@ export default defineConfig({
     },
   },
   base: '/',
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'react-vendor': ['react', 'react-dom', 'zustand'],
+          'dexie-vendor': ['dexie', 'dexie-react-hooks'],
+          'katex-vendor': ['katex'],
+          'zod-vendor': ['zod'],
+          'icons-vendor': ['lucide-react'],
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
   },

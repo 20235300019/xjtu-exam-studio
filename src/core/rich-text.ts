@@ -8,11 +8,131 @@ function escapeHtml(str: string): string {
     .replace(/"/g, '&quot;');
 }
 
+export interface RenderRichTextOptions {
+  /** 开启轻量 Markdown 块级排版（标题、列表、引用、分隔线），默认 false 保持既有题干/解析渲染一致 */
+  markdown?: boolean;
+}
+
+/** 将已转义并处理完公式占位符与 **bold** 的文本按 Markdown 行规则排版 */
+function renderMarkdownLines(escapedText: string): string {
+  const lines = escapedText.split(/\r?\n/);
+  const out: string[] = [];
+  let i = 0;
+
+  const isBlockStart = (line: string): boolean => {
+    const trimmed = line.trim();
+    if (!trimmed) return true;
+    if (/^#{1,4}\s+/.test(trimmed)) return true;
+    if (/^-{3,}$/.test(trimmed)) return true;
+    if (/^&gt;\s?/.test(trimmed)) return true;
+    if (/^[-*]\s+/.test(trimmed)) return true;
+    if (/^\d+\.\s+/.test(trimmed)) return true;
+    if (/^@@CB_\d+@@$/.test(trimmed)) return true;
+    return false;
+  };
+
+  while (i < lines.length) {
+    const rawLine = lines[i];
+    const trimmed = rawLine.trim();
+
+    if (!trimmed) {
+      i++;
+      continue;
+    }
+
+    if (/^@@CB_\d+@@$/.test(trimmed)) {
+      out.push(trimmed);
+      i++;
+      continue;
+    }
+
+    if (/^-{3,}$/.test(trimmed)) {
+      out.push('<hr class="my-3 border-slate-200"/>');
+      i++;
+      continue;
+    }
+
+    const h4 = trimmed.match(/^####\s+(.+)$/);
+    if (h4) {
+      out.push(`<h5 class="mt-2.5 mb-1 text-xs font-bold text-slate-900">${h4[1]}</h5>`);
+      i++;
+      continue;
+    }
+    const h3 = trimmed.match(/^###\s+(.+)$/);
+    if (h3) {
+      out.push(`<h4 class="mt-3 mb-1 text-sm font-bold text-slate-900">${h3[1]}</h4>`);
+      i++;
+      continue;
+    }
+    const h2 = trimmed.match(/^##\s+(.+)$/);
+    if (h2) {
+      out.push(
+        `<h3 class="mt-3.5 mb-1.5 border-b border-slate-100 pb-1 text-sm font-bold text-slate-900">${h2[1]}</h3>`,
+      );
+      i++;
+      continue;
+    }
+    const h1 = trimmed.match(/^#\s+(.+)$/);
+    if (h1) {
+      out.push(`<h2 class="mt-3.5 mb-1.5 text-base font-bold text-slate-900">${h1[1]}</h2>`);
+      i++;
+      continue;
+    }
+
+    // 合并连续引用行
+    if (/^&gt;\s?/.test(trimmed)) {
+      const quoteLines: string[] = [];
+      while (i < lines.length && /^&gt;\s?/.test(lines[i].trim())) {
+        quoteLines.push(lines[i].trim().replace(/^&gt;\s?/, ''));
+        i++;
+      }
+      out.push(
+        `<blockquote class="my-1.5 border-l-2 border-blue-300 bg-blue-50/50 px-3 py-1.5 text-slate-700">${quoteLines.join('<br/>')}</blockquote>`,
+      );
+      continue;
+    }
+
+    // 合并连续无序列表
+    if (/^[-*]\s+/.test(trimmed)) {
+      const items: string[] = [];
+      while (i < lines.length && /^[-*]\s+/.test(lines[i].trim())) {
+        items.push(`<li>${lines[i].trim().replace(/^[-*]\s+/, '')}</li>`);
+        i++;
+      }
+      out.push(`<ul class="my-1.5 list-disc space-y-1 pl-5">${items.join('')}</ul>`);
+      continue;
+    }
+
+    // 合并连续有序列表
+    if (/^\d+\.\s+/.test(trimmed)) {
+      const items: string[] = [];
+      while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
+        items.push(`<li>${lines[i].trim().replace(/^\d+\.\s+/, '')}</li>`);
+        i++;
+      }
+      out.push(`<ol class="my-1.5 list-decimal space-y-1 pl-5">${items.join('')}</ol>`);
+      continue;
+    }
+
+    // 合并普通正文段落行
+    const paraLines: string[] = [];
+    while (i < lines.length && !isBlockStart(lines[i])) {
+      paraLines.push(lines[i]);
+      i++;
+    }
+    if (paraLines.length > 0) {
+      out.push(`<p class="my-1">${paraLines.join('<br/>')}</p>`);
+    }
+  }
+
+  return out.join('');
+}
+
 /**
- * 同步渲染 题目/解析 富文本：围栏代码块 + 行内代码 + KaTeX 块级/行内公式 + 轻量加粗与换行
+ * 同步渲染 题目/解析 富文本：围栏代码块 + 行内代码 + KaTeX 块级/行内公式 + 轻量加粗与换行（可选 Markdown 块级排版）
  * 纯函数实现，既可用于浏览器实时渲染，也可直接用于离线 A4 打印视图零闪烁渲染。
  */
-export function renderRichTextToHtml(text: string): string {
+export function renderRichTextToHtml(text: string, options?: RenderRichTextOptions): string {
   if (!text) return '';
   let s = String(text);
 
@@ -77,10 +197,17 @@ export function renderRichTextToHtml(text: string): string {
     return `@@MB_${idx}@@`;
   });
 
-  // 4. 转义正文并处理加粗与换行
-  s = escapeHtml(s)
-    .replace(/\*\*([^*\n]+)\*\*/g, '<strong class="font-semibold text-slate-900">$1</strong>')
-    .replace(/\r?\n/g, '<br/>');
+  // 4. 转义正文并处理加粗与换行（或 Markdown 块级排版）
+  s = escapeHtml(s).replace(
+    /\*\*([^*\n]+)\*\*/g,
+    '<strong class="font-semibold text-slate-900">$1</strong>',
+  );
+
+  if (options?.markdown) {
+    s = renderMarkdownLines(s);
+  } else {
+    s = s.replace(/\r?\n/g, '<br/>');
+  }
 
   // 5. 还原占位符
   s = s.replace(/@@MB_(\d+)@@/g, (_, idx) => mathBlocks[Number(idx)] ?? '');
@@ -88,4 +215,38 @@ export function renderRichTextToHtml(text: string): string {
   s = s.replace(/(?:<br\/>)?@@CB_(\d+)@@(?:<br\/>)?/g, (_, idx) => codeBlocks[Number(idx)] ?? '');
 
   return s;
+}
+
+/**
+ * 基础 KaTeX 语法防呆检查：
+ * - 禁止未加载 mhchem 扩展的 \ce{...} 语法
+ * - 检查 $$...$$ 与 $...$ 定界符是否成对闭合（忽略 \$ 转义）
+ */
+export function validateBasicKatexSyntax(text: string): string[] {
+  const issues: string[] = [];
+  if (!text) return issues;
+
+  // 忽略代码块与行内代码中的符号
+  const stripped = text
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`[^`\n]+`/g, ' ')
+    .replace(/\\\$/g, ' ');
+
+  if (/\\ce\s*\{/.test(stripped)) {
+    issues.push('检测到 \\ce{} 语法（KaTeX 默认未启用 mhchem，请改用 \\mathrm{}、\\rightarrow 等标准 LaTeX）');
+  }
+
+  // 先成对剥离 $$...$$，再检查是否残留孤立的 $$ 或奇数个 $
+  const withoutDisplay = stripped.replace(/\$\$[\s\S]*?\$\$/g, ' ');
+  if (withoutDisplay.includes('$$')) {
+    issues.push('检测到未闭合的 $$ 块级公式定界符');
+    return issues;
+  }
+
+  const singleDollarCount = (withoutDisplay.match(/\$/g) ?? []).length;
+  if (singleDollarCount % 2 !== 0) {
+    issues.push('检测到未闭合的 $ 行内公式定界符');
+  }
+
+  return issues;
 }

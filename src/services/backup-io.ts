@@ -1,13 +1,24 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { mergeKnowledgeNotesStores } from '@/core/knowledge-notes';
 import { computeNextReviewSchedule } from '@/core/spaced-review';
 import {
   db,
   getDeviceId,
+  loadKnowledgeNotesStore,
   loadScheduleProfile,
+  loadV2Preferences,
   nowIso,
+  saveKnowledgeNotesStore,
   saveScheduleProfile,
+  saveV2Preferences,
 } from '@/storage';
-import { BackupBundleSchema, type BackupBundle, type ReviewScheduleRecord } from '@/types';
+import {
+  BackupBundleSchema,
+  KnowledgeNotesStoreSchema,
+  V2UserPreferencesSchema,
+  type BackupBundle,
+  type ReviewScheduleRecord,
+} from '@/types';
 
 export interface MergeBackupResult {
   attemptsAdded: number;
@@ -17,14 +28,11 @@ export interface MergeBackupResult {
   planProgressMerged: number;
   deferredTasksMerged: number;
   scheduleImported: boolean;
+  knowledgeNotesMerged: number;
 }
 
-/** 导出当前设备全部个人学习进度为 .examhub-backup (ZIP)（默认脱敏不含 API Key/密码） */
-export async function exportPersonalBackupToBlob(): Promise<{
-  filename: string;
-  blob: Blob;
-  bundle: BackupBundle;
-}> {
+/** 采集当前设备全部个人学习进度为脱敏 BackupBundle（不含 API Key/密码） */
+export async function collectBackupBundle(): Promise<BackupBundle> {
   const [
     deviceId,
     courses,
@@ -36,6 +44,8 @@ export async function exportPersonalBackupToBlob(): Promise<{
     reviewSchedules,
     deferredTasks,
     scheduleProfile,
+    v2Preferences,
+    knowledgeNotesStore,
   ] = await Promise.all([
     getDeviceId(),
     db.courses.toArray(),
@@ -47,10 +57,12 @@ export async function exportPersonalBackupToBlob(): Promise<{
     db.review_schedules.toArray(),
     db.deferred_tasks.toArray(),
     loadScheduleProfile(),
+    loadV2Preferences(),
+    loadKnowledgeNotesStore(),
   ]);
 
   const exportedAt = nowIso();
-  const bundle: BackupBundle = {
+  return {
     meta: {
       schema_version: '1.0',
       device_id: deviceId,
@@ -65,8 +77,18 @@ export async function exportPersonalBackupToBlob(): Promise<{
     review_schedules: reviewSchedules,
     deferred_tasks: deferredTasks,
     schedule_profile: scheduleProfile,
+    settings_safe: {
+      v2_preferences: v2Preferences,
+      knowledge_notes: knowledgeNotesStore,
+    },
   };
+}
 
+/** 将 BackupBundle 打包为 .examhub-backup (ZIP) Blob */
+export function packBackupBundleToBlob(bundle: BackupBundle): {
+  filename: string;
+  blob: Blob;
+} {
   const files: Record<string, Uint8Array> = {
     'meta.json': strToU8(JSON.stringify(bundle.meta, null, 2)),
     'attempts.json': strToU8(JSON.stringify(bundle.attempts, null, 2)),
@@ -81,17 +103,30 @@ export async function exportPersonalBackupToBlob(): Promise<{
   if (bundle.schedule_profile) {
     files['schedule_profile.json'] = strToU8(JSON.stringify(bundle.schedule_profile, null, 2));
   }
+  if (bundle.settings_safe) {
+    files['settings_safe.json'] = strToU8(JSON.stringify(bundle.settings_safe, null, 2));
+  }
 
   const zipped = zipSync(files, { level: 6 });
   const copy = new Uint8Array(zipped.byteLength);
   copy.set(zipped);
 
-  const dateStamp = exportedAt.slice(0, 10);
+  const dateStamp = (bundle.meta.exported_at || nowIso()).slice(0, 10);
   return {
     filename: `xjtu-exam-studio-${dateStamp}.examhub-backup`,
     blob: new Blob([copy], { type: 'application/zip' }),
-    bundle,
   };
+}
+
+/** 导出当前设备全部个人学习进度为 .examhub-backup (ZIP)（默认脱敏不含 API Key/密码） */
+export async function exportPersonalBackupToBlob(): Promise<{
+  filename: string;
+  blob: Blob;
+  bundle: BackupBundle;
+}> {
+  const bundle = await collectBackupBundle();
+  const { filename, blob } = packBackupBundleToBlob(bundle);
+  return { filename, blob, bundle };
 }
 
 function readZipJson<T>(entries: Record<string, Uint8Array>, name: string): T | undefined {
@@ -144,6 +179,7 @@ export async function mergeBackupBundle(bundle: BackupBundle): Promise<MergeBack
   let planProgressMerged = 0;
   let deferredTasksMerged = 0;
   let scheduleImported = false;
+  let knowledgeNotesMerged = 0;
 
   await db.transaction(
     'rw',
@@ -250,6 +286,44 @@ export async function mergeBackupBundle(bundle: BackupBundle): Promise<MergeBack
     }
   }
 
+  const rawV2Prefs = bundle.settings_safe?.v2_preferences;
+  if (rawV2Prefs) {
+    const parsedRemote = V2UserPreferencesSchema.safeParse(rawV2Prefs);
+    if (parsedRemote.success) {
+      const localV2 = await loadV2Preferences();
+      const mergedCoursePrefs = { ...localV2.course_prefs };
+      for (const [cid, remotePrefs] of Object.entries(parsedRemote.data.course_prefs)) {
+        const localCourse = mergedCoursePrefs[cid];
+        if (!localCourse || remotePrefs.updated_at >= localCourse.updated_at) {
+          mergedCoursePrefs[cid] = remotePrefs;
+        }
+      }
+      await saveV2Preferences({
+        course_prefs: mergedCoursePrefs,
+        updated_at:
+          parsedRemote.data.updated_at >= localV2.updated_at
+            ? parsedRemote.data.updated_at
+            : localV2.updated_at || nowIso(),
+      });
+    }
+  }
+
+  const rawKnowledgeNotes = bundle.settings_safe?.knowledge_notes;
+  if (rawKnowledgeNotes) {
+    const parsedNotes = KnowledgeNotesStoreSchema.safeParse(rawKnowledgeNotes);
+    if (parsedNotes.success) {
+      const localNotes = await loadKnowledgeNotesStore();
+      const { merged, mergedCount } = mergeKnowledgeNotesStores(localNotes, parsedNotes.data);
+      if (mergedCount > 0) {
+        await saveKnowledgeNotesStore({
+          ...merged,
+          updated_at: merged.updated_at || nowIso(),
+        });
+        knowledgeNotesMerged = mergedCount;
+      }
+    }
+  }
+
   return {
     attemptsAdded,
     favoritesMerged,
@@ -258,6 +332,7 @@ export async function mergeBackupBundle(bundle: BackupBundle): Promise<MergeBack
     planProgressMerged,
     deferredTasksMerged,
     scheduleImported,
+    knowledgeNotesMerged,
   };
 }
 

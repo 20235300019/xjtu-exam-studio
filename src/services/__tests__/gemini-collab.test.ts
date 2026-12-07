@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { selectExportQuestionsWithOriginalIndex } from '@/core';
+import {
+  buildShortcutUrl,
+  migrateLegacyAiSettings,
+  resolveAiLaunchTarget,
+} from '@/services/ai-launcher';
 import { DEMO_COURSE_PACK } from '@/services/demo-pack';
 import {
   buildGeminiCollabGradingPrompt,
@@ -244,5 +249,61 @@ pitfall_tag: 无
     expect(handwritePrompt).toContain('仅含填空与大题导出（手写 3 题 / 原卷共 6 题）');
     expect(handwritePrompt).toContain('仅批改手写卷面上实际出现的对应题号');
     expect(handwritePrompt).toContain('未导出至手写卷·勿判漏做');
+  });
+
+  it('开放式 AI 跳转目标解析与旧版 gemini_app_url 无缝迁移正常工作', () => {
+    // 1. 网页模式（含自定义与预设）
+    const webTarget = resolveAiLaunchTarget({
+      ai_launch_mode: 'web',
+      gemini_app_url: 'https://chat.deepseek.com/',
+      ai_target_label: 'DeepSeek',
+    });
+    expect(webTarget.mode).toBe('web');
+    expect(webTarget.label).toBe('DeepSeek');
+    expect(webTarget.url).toBe('https://chat.deepseek.com/');
+    expect(webTarget.isExternalApp).toBe(false);
+
+    // 2. iOS / iPadOS 快捷指令模式自动 URI 编码
+    expect(buildShortcutUrl('打开 豆包')).toBe('shortcuts://run-shortcut?name=%E6%89%93%E5%BC%80%20%E8%B1%86%E5%8C%85');
+    const shortcutTarget = resolveAiLaunchTarget({
+      ai_launch_mode: 'ios_shortcut',
+      ai_shortcut_name: '打开 Kimi',
+      ai_target_label: '',
+    });
+    expect(shortcutTarget.mode).toBe('ios_shortcut');
+    expect(shortcutTarget.url).toBe('shortcuts://run-shortcut?name=%E6%89%93%E5%BC%80%20Kimi');
+    expect(shortcutTarget.label).toBe('打开 Kimi');
+    expect(shortcutTarget.isExternalApp).toBe(true);
+
+    // 3. 安卓 / 鸿蒙本机 Scheme / Intent URI
+    const nativeTarget = resolveAiLaunchTarget({
+      ai_launch_mode: 'native_scheme',
+      ai_native_uri: 'deepseek://',
+      ai_target_label: '',
+    });
+    expect(nativeTarget.mode).toBe('native_scheme');
+    expect(nativeTarget.url).toBe('deepseek://');
+    expect(nativeTarget.label).toBe('DeepSeek');
+    expect(nativeTarget.isExternalApp).toBe(true);
+
+    // 4. 旧版配置仅含 gemini_app_url 时的自动迁移
+    const legacyShortcut = migrateLegacyAiSettings({
+      gemini_app_url: 'shortcuts://run-shortcut?name=%E6%89%93%E5%BC%80%20Gemini',
+    });
+    expect(legacyShortcut.ai_launch_mode).toBe('ios_shortcut');
+    expect(legacyShortcut.ai_shortcut_name).toBe('打开 Gemini');
+
+    const legacyWeb = migrateLegacyAiSettings({
+      gemini_app_url: 'https://chatgpt.com/',
+    });
+    expect(legacyWeb.ai_launch_mode).toBe('web');
+    expect(legacyWeb.ai_target_label).toBe('ChatGPT');
+
+    const legacyScheme = migrateLegacyAiSettings({
+      gemini_app_url: 'doubao://chat',
+    });
+    expect(legacyScheme.ai_launch_mode).toBe('native_scheme');
+    expect(legacyScheme.ai_native_uri).toBe('doubao://chat');
+    expect(legacyScheme.ai_target_label).toBe('豆包');
   });
 });

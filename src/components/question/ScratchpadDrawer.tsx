@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Download, Eraser, Grid3X3, PenTool, RotateCcw, Trash2 } from 'lucide-react';
+import { downloadBlobFile } from '@/services/pdf-exporter';
 
 interface StrokePoint {
   x: number;
@@ -58,6 +59,7 @@ export function ScratchpadDrawer({ questionId }: ScratchpadDrawerProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const strokesRef = useRef<Stroke[]>(scratchpadCache.get(questionId) ?? []);
   const activeStrokeRef = useRef<Stroke | null>(null);
+  const activePointerIdRef = useRef<number | null>(null);
 
   const [color, setColor] = useState('#0f172a');
   const [isEraser, setIsEraser] = useState(false);
@@ -119,6 +121,9 @@ export function ScratchpadDrawer({ questionId }: ScratchpadDrawerProps) {
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (penOnly && e.pointerType === 'touch') return;
+    // 锁定首个活动触控/笔指针 ID，防止手掌搭屏第二触点打断或拉飞线
+    if (activePointerIdRef.current !== null) return;
+    activePointerIdRef.current = e.pointerId;
     e.currentTarget.setPointerCapture(e.pointerId);
     const pt = getLocalPoint(e);
     const nextPt = { ...pt, x: pt.x + 0.1 };
@@ -141,6 +146,7 @@ export function ScratchpadDrawer({ questionId }: ScratchpadDrawerProps) {
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (activePointerIdRef.current !== e.pointerId) return;
     const stroke = activeStrokeRef.current;
     if (!stroke) return;
     const prev = stroke.points[stroke.points.length - 1];
@@ -156,7 +162,9 @@ export function ScratchpadDrawer({ questionId }: ScratchpadDrawerProps) {
     }
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (activePointerIdRef.current !== e.pointerId) return;
+    activePointerIdRef.current = null;
     activeStrokeRef.current = null;
   };
 
@@ -183,11 +191,34 @@ export function ScratchpadDrawer({ questionId }: ScratchpadDrawerProps) {
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, out.width, out.height);
     ctx.drawImage(canvas, 0, 0);
+
+    const fileName = `${questionId}-scratchpad.png`;
+    if (typeof out.toBlob === 'function') {
+      out.toBlob((blob) => {
+        if (blob) {
+          downloadBlobFile(blob, fileName);
+          return;
+        }
+        const dataUrl = out.toDataURL('image/png');
+        const a = document.createElement('a');
+        a.href = dataUrl;
+        a.download = fileName;
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }, 'image/png');
+      return;
+    }
+
     const dataUrl = out.toDataURL('image/png');
     const a = document.createElement('a');
     a.href = dataUrl;
-    a.download = `${questionId}-scratchpad.png`;
+    a.download = fileName;
+    a.style.display = 'none';
+    document.body.appendChild(a);
     a.click();
+    a.remove();
   };
 
   return (
@@ -299,7 +330,7 @@ export function ScratchpadDrawer({ questionId }: ScratchpadDrawerProps) {
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
-          className="h-full w-full cursor-crosshair touch-none"
+          className="h-full w-full cursor-crosshair touch-none select-none [-webkit-touch-callout:none] [-webkit-user-select:none]"
         />
         {strokeCount === 0 && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-slate-400">

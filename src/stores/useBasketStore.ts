@@ -6,6 +6,7 @@ interface BasketStoreState {
   /** 按 courseId 分组保存已勾选进入试题篮的 question_id 列表 */
   byCourse: Record<string, string[]>;
   toggleQuestion: (courseId: string, questionId: string) => boolean;
+  addQuestions: (courseId: string, questionIds: string[]) => void;
   clearCourse: (courseId: string) => void;
   getCourseIds: (courseId: string) => string[];
 }
@@ -42,6 +43,14 @@ export const useBasketStore = create<BasketStoreState>((set, get) => ({
     persist(nextMap);
     set({ byCourse: nextMap });
     return !exists;
+  },
+
+  addQuestions: (courseId, questionIds) => {
+    const current = get().byCourse[courseId] ?? [];
+    const merged = Array.from(new Set([...current, ...questionIds.filter(Boolean)]));
+    const nextMap = { ...get().byCourse, [courseId]: merged };
+    persist(nextMap);
+    set({ byCourse: nextMap });
   },
 
   clearCourse: (courseId) => {
