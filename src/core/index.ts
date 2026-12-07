@@ -10,3 +10,4 @@ export * from './chapter-order';
 export * from './knowledge-notes';
 export * from './theme';
 export * from './focus-drill';
+export * from './study-analytics';

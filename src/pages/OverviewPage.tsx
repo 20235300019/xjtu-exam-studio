@@ -15,7 +15,9 @@ import {
   X,
 } from 'lucide-react';
 import {
+  buildDailyHeatmap,
   computeCoursePressureStats,
+  computeExamCountdown,
   filterQuestionsByLearnedChapters,
 } from '@/core';
 import { MascotSticker } from '@/components/mascot/MascotSticker';
@@ -162,6 +164,23 @@ function matchScheduleDayByWeekday(days: ScheduleDay[], jsDay: number): Schedule
   );
 }
 
+function formatStudyDuration(totalSeconds: number): string {
+  if (totalSeconds <= 0) return '0 分钟';
+  if (totalSeconds < 60) return `${totalSeconds} 秒`;
+  const mins = Math.round(totalSeconds / 60);
+  if (mins < 60) return `${mins} 分钟`;
+  const hours = (totalSeconds / 3600).toFixed(1);
+  return `${hours} 小时`;
+}
+
+const HEATMAP_LEVEL_OPACITY: Record<0 | 1 | 2 | 3 | 4, number> = {
+  0: 0,
+  1: 0.28,
+  2: 0.52,
+  3: 0.76,
+  4: 1,
+};
+
 export function OverviewPage() {
   const { activeCourseId, setActiveCourseId, setActiveView, jumpToPlan, showToast } = useAppStore();
   const [showDueDrawer, setShowDueDrawer] = useState(false);
@@ -169,6 +188,10 @@ export function OverviewPage() {
   const [showOrderModal, setShowOrderModal] = useState(false);
   const [scheduleWeek, setScheduleWeek] = useState<number | null>(null);
   const [focusedDayKey, setFocusedDayKey] = useState<string | null>(null);
+  const [editingExamDate, setEditingExamDate] = useState(false);
+  const [heatmapScope, setHeatmapScope] = useState<'course' | 'all'>('course');
+  const [selectedHeatmapDate, setSelectedHeatmapDate] = useState<string | null>(null);
+  const [hoveredHeatmapDate, setHoveredHeatmapDate] = useState<string | null>(null);
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   const courses = useLiveQuery(() => db.courses.toArray(), [], []);
@@ -202,6 +225,7 @@ export function OverviewPage() {
   );
   const allPlans = useLiveQuery(() => db.study_plans.toArray(), [], []);
   const allPlanProgress = useLiveQuery(() => db.plan_progress.toArray(), [], []);
+  const allAttempts = useLiveQuery(() => db.attempts.toArray(), [], []);
   const courseDeferredTasks = useLiveQuery(
     async () =>
       cid
@@ -310,6 +334,22 @@ export function OverviewPage() {
 
   const courseTheme = getCourseVisualTheme(activeCourse);
   const mascot = getCourseMascot(activeCourse);
+  const todayYmd = getLocalDateString();
+  const examCountdown = useMemo(
+    () => computeExamCountdown(coursePrefs.exam_date, todayYmd),
+    [coursePrefs.exam_date, todayYmd],
+  );
+  const heatmapAttempts = heatmapScope === 'course' ? attemptsDesc : allAttempts;
+  const heatmap = useMemo(
+    () => buildDailyHeatmap(heatmapAttempts, todayYmd, 14),
+    [heatmapAttempts, todayYmd],
+  );
+  const activeHeatmapDate = hoveredHeatmapDate ?? selectedHeatmapDate ?? todayYmd;
+  const activeHeatmapCell =
+    heatmap.cells.find((c) => c.date === activeHeatmapDate) ??
+    heatmap.cells[heatmap.cells.length - 1] ??
+    null;
+
   const todayDate = getShanghaiToday();
   const calendarWeek = computeCalendarScheduleWeek(todayDate, scheduleProfile);
   const currentScheduleWeek = scheduleWeek ?? calendarWeek;
@@ -573,6 +613,257 @@ export function OverviewPage() {
           </div>
         </section>
       )}
+
+      {/* 1.5 考试倒计时 + 近 14 天刷题热力图 */}
+      <section className="grid grid-cols-1 gap-4 rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none sm:p-6 lg:grid-cols-12">
+        {/* 左侧：课程考试倒计时（4 列） */}
+        <div className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-800/50 lg:col-span-4">
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-100">
+                <CalendarDays className="h-3.5 w-3.5" style={{ color: 'var(--course-accent-fg)' }} />
+                考试倒计时
+              </span>
+              <button
+                type="button"
+                onClick={() => setEditingExamDate((v) => !v)}
+                className="min-h-7 touch-manipulation rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                {editingExamDate ? '完成' : examCountdown.status === 'unset' ? '设置日期' : '修改日期'}
+              </button>
+            </div>
+
+            {!editingExamDate ? (
+              <button
+                type="button"
+                onClick={() => setEditingExamDate(true)}
+                className="mt-3 w-full touch-manipulation text-left transition hover:opacity-85"
+              >
+                {examCountdown.status === 'upcoming' && (
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="text-xs text-slate-500 dark:text-slate-400">距期末还有</span>
+                    <span
+                      className="text-3xl font-extrabold tabular-nums"
+                      style={{ color: 'var(--course-accent-fg)' }}
+                    >
+                      {examCountdown.daysLeft}
+                    </span>
+                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">天</span>
+                  </div>
+                )}
+                {examCountdown.status === 'today' && (
+                  <div
+                    className="text-xl font-extrabold"
+                    style={{ color: 'var(--course-accent-fg)' }}
+                  >
+                    今天考试 · 沉着应考！
+                  </div>
+                )}
+                {examCountdown.status === 'past' && (
+                  <div className="text-base font-bold text-slate-700 dark:text-slate-200 tabular-nums">
+                    考试已过去 {Math.abs(examCountdown.daysLeft ?? 0)} 天
+                  </div>
+                )}
+                {examCountdown.status === 'unset' && (
+                  <div className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                    点击设置本课考试日期
+                  </div>
+                )}
+              </button>
+            ) : (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <input
+                  type="date"
+                  value={coursePrefs.exam_date}
+                  onChange={async (e) => {
+                    if (!cid) return;
+                    const nextDate = e.target.value;
+                    await updateCourseStudyPrefs(cid, { exam_date: nextDate });
+                    showToast(
+                      nextDate ? `已设定考试日期：${nextDate}` : '已清除考试日期',
+                      'success',
+                    );
+                  }}
+                  className="min-h-9 flex-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                />
+                {coursePrefs.exam_date && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!cid) return;
+                      await updateCourseStudyPrefs(cid, { exam_date: '' });
+                      setEditingExamDate(false);
+                      showToast('已清除当前课程考试日期', 'info');
+                    }}
+                    className="min-h-9 touch-manipulation rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50 dark:border-slate-700 dark:bg-slate-900 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                  >
+                    清除
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 pt-2.5 text-[11px] text-slate-500 dark:border-slate-700/70 dark:text-slate-400">
+            <span className="truncate">
+              {examCountdown.examDate
+                ? `目标日：${examCountdown.examDate}`
+                : activeCourse?.exam_window || '可随 .examhub-backup 同步'}
+            </span>
+            {examCountdown.examDate && activeCourse?.exam_window && (
+              <span className="truncate text-slate-400 dark:text-slate-500">
+                {activeCourse.exam_window}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* 右侧：近 14 天刷题热力图（8 列） */}
+        <div className="flex flex-col justify-between gap-3 lg:col-span-8">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                近 14 天刷题热力图
+              </h3>
+              <span
+                className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums"
+                style={{
+                  backgroundColor: 'var(--course-accent-soft)',
+                  color: 'var(--course-accent-fg)',
+                }}
+              >
+                <Flame className="h-3 w-3" />
+                连续打卡 {heatmap.currentStreak} 天
+              </span>
+              <span className="text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                近 14 天共 {heatmap.totalAttemptsInWindow} 题 ·{' '}
+                {formatStudyDuration(heatmap.totalSecondsInWindow)}
+              </span>
+            </div>
+
+            <div className="inline-flex rounded-full bg-slate-100 p-0.5 dark:bg-slate-800">
+              {(
+                [
+                  { id: 'course', label: '当前课程' },
+                  { id: 'all', label: '全部课程' },
+                ] as const
+              ).map((opt) => {
+                const active = heatmapScope === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setHeatmapScope(opt.id)}
+                    style={
+                      active
+                        ? {
+                            backgroundColor: 'var(--course-accent)',
+                            color: 'var(--course-accent-contrast)',
+                          }
+                        : undefined
+                    }
+                    className={`min-h-7 touch-manipulation rounded-full px-3 py-0.5 text-[11px] font-semibold transition ${
+                      active
+                        ? 'shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 14 天日期色块网格（移动端 7x2，桌面端 14x1） */}
+          <div className="grid grid-cols-7 gap-2 sm:grid-cols-14">
+            {heatmap.cells.map((cell) => {
+              const isSelected = activeHeatmapCell?.date === cell.date;
+              const isToday = cell.date === todayYmd;
+              const opacity = HEATMAP_LEVEL_OPACITY[cell.level];
+              return (
+                <button
+                  key={cell.date}
+                  type="button"
+                  onClick={() => setSelectedHeatmapDate(cell.date)}
+                  onMouseEnter={() => setHoveredHeatmapDate(cell.date)}
+                  onMouseLeave={() => setHoveredHeatmapDate(null)}
+                  title={`${cell.date} · ${cell.totalCount} 题 · 掌握率 ${cell.masteryRate}%`}
+                  aria-label={`${cell.date} 作答 ${cell.totalCount} 题`}
+                  className={`group flex flex-col items-center gap-1 rounded-xl p-1 touch-manipulation transition ${
+                    isSelected
+                      ? 'ring-2 ring-slate-400/70 dark:ring-slate-500'
+                      : 'hover:bg-slate-100/70 dark:hover:bg-slate-800/60'
+                  }`}
+                >
+                  <div
+                    style={
+                      cell.level > 0
+                        ? { backgroundColor: 'var(--course-accent)', opacity }
+                        : undefined
+                    }
+                    className={`h-7 w-full rounded-lg border transition ${
+                      cell.level === 0
+                        ? 'border-slate-200/80 bg-slate-100 dark:border-slate-700/70 dark:bg-slate-800'
+                        : 'border-transparent'
+                    } ${isToday ? 'ring-1 ring-offset-1 ring-slate-400 dark:ring-offset-slate-900' : ''}`}
+                  />
+                  <span
+                    className={`text-[10px] tabular-nums ${
+                      isToday
+                        ? 'font-bold text-slate-900 dark:text-slate-100'
+                        : 'text-slate-400 dark:text-slate-500'
+                    }`}
+                  >
+                    {cell.date.slice(8)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* 选中/悬浮日期明细 + 图例 */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-xs dark:border-slate-800">
+            {activeHeatmapCell ? (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-600 tabular-nums dark:text-slate-300">
+                <span className="font-semibold text-slate-900 dark:text-slate-100">
+                  {activeHeatmapCell.date}
+                  {activeHeatmapCell.date === todayYmd ? '（今日）' : ''}
+                </span>
+                <span>
+                  作答 <strong className="text-slate-900 dark:text-white">{activeHeatmapCell.totalCount}</strong> 题
+                </span>
+                <span>
+                  掌握率 <strong className="text-slate-900 dark:text-white">{activeHeatmapCell.masteryRate}%</strong>
+                </span>
+                <span>
+                  用时 <strong className="text-slate-900 dark:text-white">{formatStudyDuration(activeHeatmapCell.totalSeconds)}</strong>
+                </span>
+              </div>
+            ) : (
+              <span className="text-slate-400 dark:text-slate-500">点击或悬浮日期格查看当日明细</span>
+            )}
+
+            <div className="flex items-center gap-1 text-[10px] text-slate-400 dark:text-slate-500">
+              <span>少</span>
+              {([0, 1, 2, 3, 4] as const).map((lvl) => (
+                <span
+                  key={lvl}
+                  style={
+                    lvl > 0
+                      ? { backgroundColor: 'var(--course-accent)', opacity: HEATMAP_LEVEL_OPACITY[lvl] }
+                      : undefined
+                  }
+                  className={`inline-block h-2.5 w-2.5 rounded-xs ${
+                    lvl === 0 ? 'bg-slate-200 dark:bg-slate-800' : ''
+                  }`}
+                />
+              ))}
+              <span>多</span>
+            </div>
+          </div>
+        </div>
+      </section>
 
       {/* 二、日程区：顶部 7 天日期条 + 双列日程卡 + WeekRangeInput */}
       {scheduleProfile && activeScheduleDays.length > 0 && (

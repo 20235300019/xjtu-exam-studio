@@ -10,6 +10,8 @@ export const CourseStudyPrefsSchema = z.object({
   custom_tier_count: z.number().int().min(1).max(60).default(10),
   /** 自定义章节顺序（Part 2 章节顺序校准预留） */
   chapter_order: z.array(z.number().int().min(0)).default([]),
+  /** 目标考试日期（YYYY-MM-DD，可随 .examhub-backup 同步） */
+  exam_date: z.string().default(''),
   updated_at: z.string().default(''),
 });
 export type CourseStudyPrefs = z.infer<typeof CourseStudyPrefsSchema>;
@@ -26,6 +28,7 @@ export const DEFAULT_COURSE_STUDY_PREFS: CourseStudyPrefs = {
   learned_chapters: [],
   custom_tier_count: 10,
   chapter_order: [],
+  exam_date: '',
   updated_at: '',
 };
 

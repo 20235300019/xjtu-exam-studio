@@ -31,12 +31,8 @@ export interface MergeBackupResult {
   knowledgeNotesMerged: number;
 }
 
-/** 导出当前设备全部个人学习进度为 .examhub-backup (ZIP)（默认脱敏不含 API Key/密码） */
-export async function exportPersonalBackupToBlob(): Promise<{
-  filename: string;
-  blob: Blob;
-  bundle: BackupBundle;
-}> {
+/** 采集当前设备全部个人学习进度为脱敏 BackupBundle（不含 API Key/密码） */
+export async function collectBackupBundle(): Promise<BackupBundle> {
   const [
     deviceId,
     courses,
@@ -66,7 +62,7 @@ export async function exportPersonalBackupToBlob(): Promise<{
   ]);
 
   const exportedAt = nowIso();
-  const bundle: BackupBundle = {
+  return {
     meta: {
       schema_version: '1.0',
       device_id: deviceId,
@@ -86,7 +82,13 @@ export async function exportPersonalBackupToBlob(): Promise<{
       knowledge_notes: knowledgeNotesStore,
     },
   };
+}
 
+/** 将 BackupBundle 打包为 .examhub-backup (ZIP) Blob */
+export function packBackupBundleToBlob(bundle: BackupBundle): {
+  filename: string;
+  blob: Blob;
+} {
   const files: Record<string, Uint8Array> = {
     'meta.json': strToU8(JSON.stringify(bundle.meta, null, 2)),
     'attempts.json': strToU8(JSON.stringify(bundle.attempts, null, 2)),
@@ -109,12 +111,22 @@ export async function exportPersonalBackupToBlob(): Promise<{
   const copy = new Uint8Array(zipped.byteLength);
   copy.set(zipped);
 
-  const dateStamp = exportedAt.slice(0, 10);
+  const dateStamp = (bundle.meta.exported_at || nowIso()).slice(0, 10);
   return {
     filename: `xjtu-exam-studio-${dateStamp}.examhub-backup`,
     blob: new Blob([copy], { type: 'application/zip' }),
-    bundle,
   };
+}
+
+/** 导出当前设备全部个人学习进度为 .examhub-backup (ZIP)（默认脱敏不含 API Key/密码） */
+export async function exportPersonalBackupToBlob(): Promise<{
+  filename: string;
+  blob: Blob;
+  bundle: BackupBundle;
+}> {
+  const bundle = await collectBackupBundle();
+  const { filename, blob } = packBackupBundleToBlob(bundle);
+  return { filename, blob, bundle };
 }
 
 function readZipJson<T>(entries: Record<string, Uint8Array>, name: string): T | undefined {

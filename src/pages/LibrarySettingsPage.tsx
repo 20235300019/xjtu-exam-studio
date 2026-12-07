@@ -31,6 +31,11 @@ import {
   launchAiTarget,
   resolveAiLaunchTarget,
 } from '@/services/ai-launcher';
+import {
+  exportSilentSnapshotToBlob,
+  loadSilentLocalSnapshot,
+  restoreFromSilentSnapshot,
+} from '@/services/auto-backup';
 import { exportPersonalBackupToBlob, importBackupFromFile } from '@/services/backup-io';
 import { DEMO_COURSE_PACK } from '@/services/demo-pack';
 import {
@@ -96,6 +101,7 @@ export function LibrarySettingsPage() {
     [],
     DEFAULT_V2_USER_PREFERENCES,
   );
+  const silentSnapshot = useLiveQuery(() => loadSilentLocalSnapshot(), [], null);
   const targetV2CourseId =
     v2CourseId && courses.some((c) => c.id === v2CourseId)
       ? v2CourseId
@@ -216,6 +222,36 @@ export function LibrarySettingsPage() {
     }
   };
 
+  const handleExportSilentSnapshot = async () => {
+    try {
+      const { filename, blob } = await exportSilentSnapshotToBlob();
+      downloadBlobFile(blob, filename);
+      showToast(`已导出最近静默快照：${filename}`, 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '导出静默快照失败', 'error');
+    }
+  };
+
+  const handleRestoreSilentSnapshot = async () => {
+    if (!silentSnapshot) return;
+    const ok = window.confirm(
+      `确定从本地静默快照恢复吗？\n\n快照时间：${silentSnapshot.meta.saved_at.slice(0, 19).replace('T', ' ')}\n包含 ${silentSnapshot.meta.attempt_count} 条作答记录、${silentSnapshot.meta.qa_note_count} 条 AI 笔记。\n\n将采用无损合并策略，不会删除本地已有较新数据。`,
+    );
+    if (!ok) return;
+    setBusy(true);
+    try {
+      const res = await restoreFromSilentSnapshot();
+      showToast(
+        `已从静默快照恢复：新增 ${res.attemptsAdded} 条作答、${res.favoritesMerged} 收藏、${res.qaNotesAdded} 条 AI 笔记`,
+        'success',
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '从静默快照恢复失败', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleExportPack = async (courseId: string) => {
     try {
       const { filename, blob } = await exportCoursePackToBlob(courseId);
@@ -290,6 +326,7 @@ export function LibrarySettingsPage() {
       webdav_path: settings.webdav_path,
       webdav_username: settings.webdav_username,
       webdav_password: settings.webdav_password,
+      auto_daily_webdav_sync: settings.auto_daily_webdav_sync,
     });
     showToast('已保存代理与坚果云配置至本机', 'success');
   };
@@ -303,6 +340,7 @@ export function LibrarySettingsPage() {
         webdav_path: settings.webdav_path,
         webdav_username: settings.webdav_username,
         webdav_password: settings.webdav_password,
+        auto_daily_webdav_sync: settings.auto_daily_webdav_sync,
       });
       const res = await syncWithWebDav(saved);
       setSettings((prev) => ({ ...prev, last_sync_at: res.syncedAt }));
@@ -617,6 +655,46 @@ export function LibrarySettingsPage() {
           <div className="rounded-xl bg-white p-3 shadow-2xs dark:bg-slate-800/80">
             <div className="text-lg font-bold text-indigo-700 dark:text-indigo-400">{totalQaNotes}</div>
             <div className="text-xs text-slate-500 dark:text-slate-400">AI 疑难问答笔记</div>
+          </div>
+        </div>
+
+        {/* 本地自动静默快照卡片 */}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200/80 bg-white/90 px-4 py-3 dark:border-emerald-900/50 dark:bg-slate-900/80">
+          <div className="min-w-0">
+            <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
+              本地自动静默快照
+            </div>
+            <div className="mt-0.5 text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+              {silentSnapshot ? (
+                <>
+                  最近保存：{silentSnapshot.meta.saved_at.slice(0, 19).replace('T', ' ')} ·{' '}
+                  {silentSnapshot.meta.attempt_count} 条作答 · {silentSnapshot.meta.qa_note_count} 条 AI 笔记 ·{' '}
+                  {(silentSnapshot.meta.size_bytes / 1024).toFixed(1)} KB
+                </>
+              ) : (
+                '暂未生成静默快照（每次刷题打卡后将自动静默保存最近 1 份完整进度）'
+              )}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={busy || !silentSnapshot}
+              onClick={handleExportSilentSnapshot}
+              className="inline-flex min-h-8 touch-manipulation items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-1.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-45 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300 dark:hover:bg-emerald-900/50"
+            >
+              <Download className="h-3.5 w-3.5" />
+              导出最近快照（.examhub-backup）
+            </button>
+            <button
+              type="button"
+              disabled={busy || !silentSnapshot}
+              onClick={handleRestoreSilentSnapshot}
+              className="inline-flex min-h-8 touch-manipulation items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              <ArchiveRestore className="h-3.5 w-3.5" />
+              从静默快照一键恢复
+            </button>
           </div>
         </div>
 
@@ -959,6 +1037,46 @@ export function LibrarySettingsPage() {
               className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
             />
           </label>
+
+          <div className="col-span-full flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-white/80 px-3.5 py-2.5 dark:border-slate-700/80 dark:bg-slate-900/70">
+            <div>
+              <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                每日自动云同步（默认关闭）
+              </div>
+              <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                开启后，仅在已填写 WebDAV 账密、设备在线且距上次同步超过 20 小时时，启动应用后静默同步一次。
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.auto_daily_webdav_sync}
+              onClick={async () => {
+                const next = !settings.auto_daily_webdav_sync;
+                const saved = await saveAppSettings({ auto_daily_webdav_sync: next });
+                setSettings(saved);
+                showToast(
+                  next ? '已开启每日自动云同步' : '已关闭每日自动云同步',
+                  'info',
+                );
+              }}
+              style={
+                settings.auto_daily_webdav_sync
+                  ? {
+                      backgroundColor: 'var(--course-accent)',
+                      color: 'var(--course-accent-contrast)',
+                    }
+                  : undefined
+              }
+              className={`inline-flex min-h-8 shrink-0 touch-manipulation items-center gap-2 rounded-full px-3.5 py-1 text-xs font-semibold transition ${
+                settings.auto_daily_webdav_sync
+                  ? 'shadow-2xs'
+                  : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+              }`}
+            >
+              <span>{settings.auto_daily_webdav_sync ? '已开启' : '已关闭'}</span>
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-end gap-2">

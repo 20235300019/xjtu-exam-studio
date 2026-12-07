@@ -18,6 +18,7 @@ export interface AppSettings {
   skip_careless_reason_modal: boolean;
   active_course_id: string;
   last_sync_at: string;
+  auto_daily_webdav_sync: boolean;
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -37,6 +38,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   skip_careless_reason_modal: false,
   active_course_id: '',
   last_sync_at: '',
+  auto_daily_webdav_sync: false,
 };
 
 /** 全局通用错因胶囊预设（课程包可通过 reason_presets.json 追加或覆盖） */

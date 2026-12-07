@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   applyCourseAccentToDocument,
@@ -13,6 +13,8 @@ import { PwaUpdatePrompt } from '@/components/layout/PwaUpdatePrompt';
 import { AskAiModal } from '@/components/modals/AskAiModal';
 import { SelectionPopover } from '@/components/modals/SelectionPopover';
 import { PrintPaperOverlay } from '@/components/print/PrintPaperOverlay';
+import { shouldRunDailyWebDavSync } from '@/services/auto-backup';
+import { syncWithWebDav } from '@/services/webdav-sync';
 import { db, loadAppSettings, requestPersistentStorage } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
 
@@ -48,14 +50,17 @@ export function App() {
     activeView,
     activeCourseId,
     aiAskRequest,
+    isOnline,
     setActiveCourseId,
     setOnline,
     openAskAi,
     closeAskAi,
+    showToast,
   } = useAppStore();
   const courses = useLiveQuery(() => db.courses.toArray(), [], []);
   const settings = useLiveQuery(() => loadAppSettings(), [], null);
   const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => getSystemPrefersDark());
+  const autoSyncAttemptedRef = useRef(false);
   const activeCourse = courses.find((c) => c.id === activeCourseId) ?? courses[0] ?? null;
   const themeMode = settings?.theme_mode ?? readCachedThemeMode();
 
@@ -94,6 +99,28 @@ export function App() {
       window.removeEventListener('offline', onOffline);
     };
   }, [setOnline]);
+
+  useEffect(() => {
+    if (!settings || autoSyncAttemptedRef.current) return;
+    if (!shouldRunDailyWebDavSync(settings, Date.now(), isOnline)) return;
+
+    autoSyncAttemptedRef.current = true;
+    const timer = setTimeout(() => {
+      void syncWithWebDav(settings)
+        .then((res) => {
+          const mergedMsg =
+            res.attemptsAddedFromRemote > 0
+              ? `，合并 ${res.attemptsAddedFromRemote} 条新作答`
+              : '';
+          showToast(`☁️ 已完成每日自动云同步${mergedMsg}`, 'info');
+        })
+        .catch((err) => {
+          console.warn('[auto-backup] 每日自动云同步失败（已静默忽略）:', err);
+        });
+    }, 4000);
+
+    return () => clearTimeout(timer);
+  }, [settings, isOnline, showToast]);
 
   const renderPage = () => {
     switch (activeView) {

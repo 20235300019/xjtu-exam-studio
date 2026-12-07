@@ -1,6 +1,7 @@
 import { db } from '../db';
 import { createUuid, getLocalDateString, nowIso } from '../platform';
 import { computeNextReviewSchedule } from '@/core/spaced-review';
+import { scheduleSilentLocalSnapshot } from '@/services/auto-backup';
 import type {
   AttemptRecord,
   AttemptResult,
@@ -71,6 +72,7 @@ export async function recordAttempt(input: RecordAttemptInput): Promise<AttemptR
     await db.review_schedules.put(nextSchedule);
   });
 
+  scheduleSilentLocalSnapshot();
   return record;
 }
 
@@ -120,6 +122,9 @@ export async function recordAttemptBatch(
     }
   });
 
+  if (records.length > 0) {
+    scheduleSilentLocalSnapshot();
+  }
   return records;
 }
 

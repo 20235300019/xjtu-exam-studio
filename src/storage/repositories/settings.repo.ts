@@ -75,6 +75,10 @@ export async function loadAppSettings(): Promise<AppSettings> {
         : DEFAULT_APP_SETTINGS.active_course_id,
     last_sync_at:
       typeof raw.last_sync_at === 'string' ? raw.last_sync_at : DEFAULT_APP_SETTINGS.last_sync_at,
+    auto_daily_webdav_sync:
+      typeof raw.auto_daily_webdav_sync === 'boolean'
+        ? raw.auto_daily_webdav_sync
+        : DEFAULT_APP_SETTINGS.auto_daily_webdav_sync,
   };
 }
 
@@ -142,6 +146,7 @@ export function getCourseStudyPrefs(
     ...raw,
     learned_chapters: Array.isArray(raw.learned_chapters) ? raw.learned_chapters : [],
     chapter_order: Array.isArray(raw.chapter_order) ? raw.chapter_order : [],
+    exam_date: typeof raw.exam_date === 'string' ? raw.exam_date : '',
   };
 }
 
