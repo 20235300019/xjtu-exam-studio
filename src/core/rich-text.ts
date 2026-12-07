@@ -216,3 +216,37 @@ export function renderRichTextToHtml(text: string, options?: RenderRichTextOptio
 
   return s;
 }
+
+/**
+ * 基础 KaTeX 语法防呆检查：
+ * - 禁止未加载 mhchem 扩展的 \ce{...} 语法
+ * - 检查 $$...$$ 与 $...$ 定界符是否成对闭合（忽略 \$ 转义）
+ */
+export function validateBasicKatexSyntax(text: string): string[] {
+  const issues: string[] = [];
+  if (!text) return issues;
+
+  // 忽略代码块与行内代码中的符号
+  const stripped = text
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`[^`\n]+`/g, ' ')
+    .replace(/\\\$/g, ' ');
+
+  if (/\\ce\s*\{/.test(stripped)) {
+    issues.push('检测到 \\ce{} 语法（KaTeX 默认未启用 mhchem，请改用 \\mathrm{}、\\rightarrow 等标准 LaTeX）');
+  }
+
+  // 先成对剥离 $$...$$，再检查是否残留孤立的 $$ 或奇数个 $
+  const withoutDisplay = stripped.replace(/\$\$[\s\S]*?\$\$/g, ' ');
+  if (withoutDisplay.includes('$$')) {
+    issues.push('检测到未闭合的 $$ 块级公式定界符');
+    return issues;
+  }
+
+  const singleDollarCount = (withoutDisplay.match(/\$/g) ?? []).length;
+  if (singleDollarCount % 2 !== 0) {
+    issues.push('检测到未闭合的 $ 行内公式定界符');
+  }
+
+  return issues;
+}

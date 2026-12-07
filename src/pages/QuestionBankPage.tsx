@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { BookOpen, Focus, Search, ShoppingBasket, SlidersHorizontal } from 'lucide-react';
+import { BookOpen, Focus, Plus, Search, ShoppingBasket, SlidersHorizontal } from 'lucide-react';
 import { compareChapterNo } from '@/core';
 import { QuestionCard } from '@/components/question/QuestionCard';
 import { useCourseData } from '@/hooks/useCourseData';
@@ -86,8 +86,10 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
     handleToggleFavorite,
     handleToggleBasket,
     openSimilar,
+    openVariantGenerator,
+    openQuestionEditor,
     modals,
-  } = useQuestionActions({ course, questions, attemptsDesc, favoriteIds: favSet });
+  } = useQuestionActions({ course, chapters, questions, attemptsDesc, favoriteIds: favSet });
 
   const filtered = useMemo(() => {
     const kw = keyword.trim().toLowerCase();
@@ -353,6 +355,14 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
               />
               仅看 ⭐ 收藏好题
             </label>
+            <button
+              type="button"
+              onClick={() => openQuestionEditor(null)}
+              className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              新建题目
+            </button>
             {filtered.length > 0 && (
               <button
                 type="button"
@@ -386,6 +396,8 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
             onToggleFavorite={() => handleToggleFavorite(q.id)}
             onToggleBasket={() => handleToggleBasket(q.id)}
             onFindSimilar={() => openSimilar(q)}
+            onGenerateVariant={() => openVariantGenerator(q)}
+            onEditQuestion={() => openQuestionEditor(q)}
           />
         ))}
 

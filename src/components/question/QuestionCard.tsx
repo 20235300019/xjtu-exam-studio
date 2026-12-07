@@ -8,12 +8,14 @@ import {
   EyeOff,
   HelpCircle,
   MoreHorizontal,
+  Pencil,
   PenTool,
   Search,
   ShoppingBasket,
   Sparkles,
   Star,
   Trash2,
+  Wand2,
   XCircle,
 } from 'lucide-react';
 import { RichText } from '@/components/math/RichText';
@@ -62,6 +64,8 @@ interface QuestionCardProps {
   onToggleFavorite: () => void;
   onToggleBasket?: () => void;
   onFindSimilar?: () => void;
+  onGenerateVariant?: () => void;
+  onEditQuestion?: () => void;
   onExamPickOption?: (letter: string) => void;
 }
 
@@ -80,6 +84,8 @@ export function QuestionCard({
   onToggleFavorite,
   onToggleBasket,
   onFindSimilar,
+  onGenerateVariant,
+  onEditQuestion,
   onExamPickOption,
 }: QuestionCardProps) {
   const { openAskAi, showToast } = useAppStore();
@@ -256,6 +262,32 @@ export function QuestionCard({
                 >
                   <ShoppingBasket className={`h-3.5 w-3.5 ${inBasket ? 'text-violet-700 dark:text-violet-400' : 'text-slate-400'}`} />
                   {inBasket ? '移出试题篮' : '加入试题篮'}
+                </button>
+              )}
+              {!examLocked && onGenerateVariant && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onGenerateVariant();
+                    setShowMoreMenu(false);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left font-medium text-slate-700 transition hover:bg-[#F4F6F8] dark:text-slate-200 dark:hover:bg-slate-700"
+                >
+                  <Wand2 className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                  举一反三变式
+                </button>
+              )}
+              {!examLocked && onEditQuestion && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onEditQuestion();
+                    setShowMoreMenu(false);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left font-medium text-slate-700 transition hover:bg-[#F4F6F8] dark:text-slate-200 dark:hover:bg-slate-700"
+                >
+                  <Pencil className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
+                  编辑题目
                 </button>
               )}
             </div>
@@ -491,6 +523,16 @@ export function QuestionCard({
               >
                 <Search className="h-3.5 w-3.5" />
                 查类似题
+              </button>
+            )}
+            {onGenerateVariant && (
+              <button
+                type="button"
+                onClick={onGenerateVariant}
+                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.5 py-1.5 text-xs font-medium text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-800/60 dark:bg-indigo-950/40 dark:text-indigo-300 dark:hover:bg-indigo-900/50"
+              >
+                <Wand2 className="h-3.5 w-3.5" />
+                举一反三
               </button>
             )}
             <button

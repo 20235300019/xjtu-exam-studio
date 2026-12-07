@@ -1,18 +1,31 @@
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { buildLatestAttemptMap, computeWeakStats, shouldOpenReasonModal } from '@/core';
 import { ReasonCapsuleModal } from '@/components/modals/ReasonCapsuleModal';
 import { SimilarQuestionsModal } from '@/components/modals/SimilarQuestionsModal';
-import { loadAppSettings, recordAttempt, toggleFavorite } from '@/storage';
+import { db, loadAppSettings, recordAttempt, toggleFavorite } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
 import { useBasketStore } from '@/stores/useBasketStore';
 import {
   DEFAULT_APP_SETTINGS,
   type AttemptRecord,
   type AttemptResult,
+  type ChapterRecord,
   type InstalledCourseRecord,
   type QuestionRecord,
 } from '@/types';
+
+const VariantGeneratorModal = lazy(() =>
+  import('@/components/modals/VariantGeneratorModal').then((m) => ({
+    default: m.VariantGeneratorModal,
+  })),
+);
+
+const QuestionEditorModal = lazy(() =>
+  import('@/components/modals/QuestionEditorModal').then((m) => ({
+    default: m.QuestionEditorModal,
+  })),
+);
 
 type ErrorResult = Exclude<AttemptResult, 'correct'>;
 
@@ -28,6 +41,7 @@ interface PendingReasonState {
  */
 export function useQuestionActions(params: {
   course: InstalledCourseRecord | null | undefined;
+  chapters?: ChapterRecord[];
   questions: QuestionRecord[];
   attemptsDesc: AttemptRecord[];
   favoriteIds: Set<string>;
@@ -38,9 +52,37 @@ export function useQuestionActions(params: {
 
   const [pendingReason, setPendingReason] = useState<PendingReasonState | null>(null);
   const [similarBase, setSimilarBase] = useState<QuestionRecord | null>(null);
+  const [variantBase, setVariantBase] = useState<QuestionRecord | null>(null);
+  const [editorState, setEditorState] = useState<{
+    open: boolean;
+    question: QuestionRecord | null;
+  }>({ open: false, question: null });
   const appSettings = useLiveQuery(() => loadAppSettings(), [], DEFAULT_APP_SETTINGS);
 
   const courseId = course?.id ?? '';
+  const liveChapters = useLiveQuery(
+    async () => {
+      if (params.chapters) return params.chapters;
+      if (!courseId) return [];
+      return db.chapters.where('course_id').equals(courseId).sortBy('chapter_no');
+    },
+    [courseId, params.chapters],
+    params.chapters ?? [],
+  );
+  const existingIds = useMemo(() => questions.map((q) => q.id), [questions]);
+
+  const variantErrorTags = useMemo(() => {
+    if (!variantBase) return [];
+    const tagSet = new Set<string>();
+    for (const att of attemptsDesc) {
+      if (att.question_id !== variantBase.id || !Array.isArray(att.error_tags)) continue;
+      for (const t of att.error_tags) {
+        const clean = t.trim();
+        if (clean) tagSet.add(clean);
+      }
+    }
+    return Array.from(tagSet);
+  }, [variantBase, attemptsDesc]);
   const latestMap = useMemo(() => buildLatestAttemptMap(attemptsDesc), [attemptsDesc]);
   const weakStats = useMemo(
     () => computeWeakStats(questions, attemptsDesc),
@@ -136,6 +178,32 @@ export function useQuestionActions(params: {
           }}
         />
       )}
+
+      {variantBase && (
+        <Suspense fallback={null}>
+          <VariantGeneratorModal
+            open
+            course={course}
+            baseQuestion={variantBase}
+            existingIds={existingIds}
+            errorTags={variantErrorTags}
+            onClose={() => setVariantBase(null)}
+          />
+        </Suspense>
+      )}
+
+      {editorState.open && courseId && (
+        <Suspense fallback={null}>
+          <QuestionEditorModal
+            open
+            courseId={courseId}
+            chapters={liveChapters}
+            question={editorState.question}
+            existingIds={existingIds}
+            onClose={() => setEditorState({ open: false, question: null })}
+          />
+        </Suspense>
+      )}
     </>
   );
 
@@ -143,11 +211,14 @@ export function useQuestionActions(params: {
     latestMap,
     weakStats,
     basketSet,
-    hasOpenModal: Boolean(pendingReason || similarBase),
+    hasOpenModal: Boolean(pendingReason || similarBase || variantBase || editorState.open),
     handleRecordResult,
     handleToggleFavorite,
     handleToggleBasket,
     openSimilar: (q: QuestionRecord) => setSimilarBase(q),
+    openVariantGenerator: (q: QuestionRecord) => setVariantBase(q),
+    openQuestionEditor: (q: QuestionRecord | null) =>
+      setEditorState({ open: true, question: q }),
     modals,
   };
 }

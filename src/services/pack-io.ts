@@ -146,13 +146,42 @@ export async function importCoursePackFromUrl(
   return installCoursePack(parsed.bundle, parsed.assets);
 }
 
+/**
+ * 将课程包版本号末位数字段 +1（如 `2026.12.2` → `2026.12.3`、`1.0.0` → `1.0.1`）。
+ * 兼容带非纯数字后缀（如 `2026.12.2-beta` → `2026.12.3-beta`）或无数字版本（追加 `.1`）。
+ */
+export function bumpPackVersion(version: string): string {
+  const trimmed = (version || '').trim();
+  if (!trimmed) return '1.0.1';
+
+  // 若存在点分段且最后一段（或带 -suffix 的前导数字）含数字，优先递增末段数字
+  const parts = trimmed.split('.');
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const seg = parts[i];
+    const match = seg.match(/^(.*?)(\d+)([^\d]*)$/);
+    if (match) {
+      const nextNum = Number(match[2]) + 1;
+      parts[i] = `${match[1]}${nextNum}${match[3]}`;
+      return parts.join('.');
+    }
+  }
+
+  return `${trimmed}.1`;
+}
+
 /** 将已安装的课程重新打包为标准 .examhub (ZIP) Blob 供分享或归档 */
-export async function exportCoursePackToBlob(courseId: string): Promise<{
+export async function exportCoursePackToBlob(
+  courseId: string,
+  options?: { versionOverride?: string },
+): Promise<{
   filename: string;
   blob: Blob;
+  version: string;
 }> {
   const course = await db.courses.get(courseId);
   if (!course) throw new Error(`未找到课程 ${courseId}`);
+
+  const exportVersion = options?.versionOverride?.trim() || course.version;
 
   const [chapters, questions, cards, plans, guides, assetBlobs] = await Promise.all([
     getCourseChapters(courseId),
@@ -170,7 +199,7 @@ export async function exportCoursePackToBlob(courseId: string): Promise<{
   const manifest = {
     schema_version: '1.0',
     pack_id: course.pack_id,
-    version: course.version,
+    version: exportVersion,
     exported_at: nowIso(),
     author: course.author,
     description: course.description,
@@ -248,7 +277,8 @@ export async function exportCoursePackToBlob(courseId: string): Promise<{
   const copy = new Uint8Array(zipped.byteLength);
   copy.set(zipped);
   return {
-    filename: `${course.pack_id}-v${course.version}.examhub`,
+    filename: `${course.pack_id}-v${exportVersion}.examhub`,
     blob: new Blob([copy], { type: 'application/zip' }),
+    version: exportVersion,
   };
 }

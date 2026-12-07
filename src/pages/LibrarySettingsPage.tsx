@@ -20,6 +20,7 @@ import {
   Sun,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { sortChaptersByOrder, writeCachedThemeMode } from '@/core';
 import { ChapterOrderCalibrator } from '@/components/settings/ChapterOrderCalibrator';
@@ -44,6 +45,7 @@ import {
   importGeminiGradingJson,
 } from '@/services/gemini-collab';
 import {
+  bumpPackVersion,
   exportCoursePackToBlob,
   importCoursePackFromFile,
   importCoursePackFromUrl,
@@ -57,6 +59,7 @@ import {
   installCoursePack,
   loadAppSettings,
   loadV2Preferences,
+  nowIso,
   requestPersistentStorage,
   saveAppSettings,
   uninstallCoursePack,
@@ -95,6 +98,13 @@ export function LibrarySettingsPage() {
   const [showJsonImport, setShowJsonImport] = useState(false);
   const [showV2Switches, setShowV2Switches] = useState(false);
   const [v2CourseId, setV2CourseId] = useState('');
+  const [exportModal, setExportModal] = useState<{
+    courseId: string;
+    courseName: string;
+    currentVersion: string;
+    nextVersion: string;
+    syncLocalVersion: boolean;
+  } | null>(null);
 
   const v2Preferences = useLiveQuery(
     () => loadV2Preferences(),
@@ -252,13 +262,44 @@ export function LibrarySettingsPage() {
     }
   };
 
-  const handleExportPack = async (courseId: string) => {
+  const handleOpenExportModal = (courseId: string, courseName: string, currentVersion: string) => {
+    setExportModal({
+      courseId,
+      courseName,
+      currentVersion,
+      nextVersion: bumpPackVersion(currentVersion),
+      syncLocalVersion: true,
+    });
+  };
+
+  const handleConfirmExportPack = async () => {
+    if (!exportModal) return;
+    const cleanVersion = exportModal.nextVersion.trim();
+    if (!cleanVersion) {
+      showToast('请输入有效的导出版本号', 'error');
+      return;
+    }
+    setBusy(true);
     try {
-      const { filename, blob } = await exportCoursePackToBlob(courseId);
+      const { filename, blob } = await exportCoursePackToBlob(exportModal.courseId, {
+        versionOverride: cleanVersion,
+      });
+      if (exportModal.syncLocalVersion && cleanVersion !== exportModal.currentVersion) {
+        await db.courses.update(exportModal.courseId, {
+          version: cleanVersion,
+          updated_at: nowIso(),
+        });
+      }
       downloadBlobFile(blob, filename);
-      showToast(`已导出课程包：${filename}`, 'success');
+      showToast(
+        `已导出新版课程包：${filename}${exportModal.syncLocalVersion ? '（已同步本地版本号）' : ''}`,
+        'success',
+      );
+      setExportModal(null);
     } catch (err) {
       showToast(err instanceof Error ? err.message : '导出失败', 'error');
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -578,11 +619,11 @@ export function LibrarySettingsPage() {
                 )}
                 <button
                   type="button"
-                  onClick={() => handleExportPack(c.id)}
+                  onClick={() => handleOpenExportModal(c.id, c.name, c.version)}
                   className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
                 >
                   <Download className="h-3.5 w-3.5" />
-                  导出 .examhub
+                  导出新版 .examhub
                 </button>
                 <button
                   type="button"
@@ -1331,6 +1372,94 @@ export function LibrarySettingsPage() {
           </div>
         )}
       </section>
+
+      {exportModal && (
+        <div
+          className="fixed inset-0 z-50 flex h-[100dvh] items-center justify-center bg-slate-900/55 p-3 backdrop-blur-xs sm:p-5"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setExportModal(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-md overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-slate-800">
+              <div>
+                <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+                  <Download className="h-4 w-4" style={{ color: 'var(--course-accent-fg)' }} />
+                  导出新版 .examhub 课程包
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                  {exportModal.courseName}（当前版本 v{exportModal.currentVersion}）
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setExportModal(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-4 px-5 py-4 text-xs">
+              <label className="block space-y-1.5 font-medium text-slate-700 dark:text-slate-300">
+                <span>导出版本号（已自动递增末位数字，可自行微调）</span>
+                <input
+                  type="text"
+                  value={exportModal.nextVersion}
+                  onChange={(e) =>
+                    setExportModal((prev) =>
+                      prev ? { ...prev, nextVersion: e.target.value } : null,
+                    )
+                  }
+                  placeholder="例如：2026.12.3"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:bg-slate-900"
+                />
+              </label>
+
+              <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2.5 text-slate-700 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={exportModal.syncLocalVersion}
+                  onChange={(e) =>
+                    setExportModal((prev) =>
+                      prev ? { ...prev, syncLocalVersion: e.target.checked } : null,
+                    )
+                  }
+                  className="rounded border-slate-300"
+                />
+                <span>导出同时更新本地课程版本号为 v{exportModal.nextVersion.trim() || exportModal.currentVersion}</span>
+              </label>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/70 px-5 py-3.5 dark:border-slate-800 dark:bg-slate-900/90">
+              <button
+                type="button"
+                onClick={() => setExportModal(null)}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={busy || !exportModal.nextVersion.trim()}
+                onClick={handleConfirmExportPack}
+                style={{
+                  backgroundColor: 'var(--course-accent)',
+                  color: 'var(--course-accent-contrast)',
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold shadow-2xs transition hover:opacity-90 disabled:opacity-45"
+              >
+                <Download className="h-3.5 w-3.5" />
+                {busy ? '打包中...' : '确认打包并下载'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -58,8 +58,10 @@ export function MistakesPage() {
     handleToggleFavorite,
     handleToggleBasket,
     openSimilar,
+    openVariantGenerator,
+    openQuestionEditor,
     modals,
-  } = useQuestionActions({ course, questions, attemptsDesc, favoriteIds: favSet });
+  } = useQuestionActions({ course, chapters, questions, attemptsDesc, favoriteIds: favSet });
 
   const { filterTagOptions, chapterLabelToNo } = useMemo(() => {
     const chTitleMap = new Map(chapters.map((c) => [c.chapter_no, c.title]));
@@ -450,6 +452,8 @@ export function MistakesPage() {
               onToggleFavorite={() => handleToggleFavorite(question.id)}
               onToggleBasket={() => handleToggleBasket(question.id)}
               onFindSimilar={() => openSimilar(question)}
+              onGenerateVariant={() => openVariantGenerator(question)}
+              onEditQuestion={() => openQuestionEditor(question)}
             />
           </div>
         ))}
