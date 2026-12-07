@@ -269,15 +269,39 @@ export function LibrarySettingsPage() {
     }
   };
 
-  const handleSaveSettings = async () => {
-    await saveAppSettings(settings);
-    showToast('本机配置已保存至 IndexedDB（绝不上传第三方服务器）', 'success');
+  const handleSaveAiSettings = async () => {
+    const saved = await saveAppSettings({
+      ai_launch_mode: settings.ai_launch_mode,
+      ai_target_label: settings.ai_target_label,
+      gemini_app_url: settings.gemini_app_url,
+      ai_shortcut_name: settings.ai_shortcut_name,
+      ai_native_uri: settings.ai_native_uri,
+    });
+    const target = resolveAiLaunchTarget(saved);
+    showToast(`已保存 AI 跳转配置至本机（当前目标：${target.label}）`, 'success');
+  };
+
+  const handleSaveSyncSettings = async () => {
+    await saveAppSettings({
+      materials_proxy_url: settings.materials_proxy_url,
+      webdav_url: settings.webdav_url,
+      webdav_path: settings.webdav_path,
+      webdav_username: settings.webdav_username,
+      webdav_password: settings.webdav_password,
+    });
+    showToast('已保存代理与坚果云配置至本机', 'success');
   };
 
   const handleWebDavSyncNow = async () => {
     setSyncing(true);
     try {
-      const saved = await saveAppSettings(settings);
+      const saved = await saveAppSettings({
+        materials_proxy_url: settings.materials_proxy_url,
+        webdav_url: settings.webdav_url,
+        webdav_path: settings.webdav_path,
+        webdav_username: settings.webdav_username,
+        webdav_password: settings.webdav_password,
+      });
       const res = await syncWithWebDav(saved);
       setSettings((prev) => ({ ...prev, last_sync_at: res.syncedAt }));
       showToast(
@@ -506,38 +530,19 @@ export function LibrarySettingsPage() {
         )}
       </section>
 
-      {/* 3. AI 助手、CF Worker 代理与坚果云 WebDAV 云同步配置 */}
-      <section className="space-y-5 rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
+      {/* 3A. AI 助教跳转目标设置（纯本机生效，无需 API Key 与云同步） */}
+      <section className="space-y-4 rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
         <div>
           <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-            <HardDrive className="h-4 w-4 text-blue-600" />
-            AI 助教跳转、双学辅代理与坚果云 WebDAV 云同步（全部仅存本机）
+            <Sparkles className="h-4 w-4 text-blue-600" />
+            AI 助教跳转目标设置（纯本机生效 · 不强绑 API Key）
           </h3>
           <p className="mt-1 text-xs text-slate-500">
-            所有本机配置与同步账号仅保存在当前设备 IndexedDB。iPad 与电脑配置同一套坚果云 WebDAV 账号即可一键互通进度！
+            选择跳转到 Gemini、DeepSeek、ChatGPT、Kimi、豆包等网页版或本机 App，配置仅保存在当前设备。
           </p>
         </div>
 
-        {/* 开放式 AI 助教跳转目标设置（网页 / iOS 快捷指令 / 安卓与鸿蒙原生 App） */}
         <div className="space-y-3.5 rounded-xl border border-slate-100 bg-slate-50/70 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="text-xs font-bold text-slate-700">✨ AI 助教跳转目标设置（不强绑 API Key）</div>
-            <button
-              type="button"
-              onClick={() => {
-                const res = launchAiTarget(settings, {
-                  onFallbackHint: (msg) => showToast(msg, 'info'),
-                });
-                if (res.launched) {
-                  showToast(`正在测试跳转至「${res.target.label}」...`, 'info');
-                }
-              }}
-              className="rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-50"
-            >
-              测试当前跳转
-            </button>
-          </div>
-
           {/* 三态跳转模式选择器 */}
           <div className="flex flex-wrap gap-1.5">
             {(
@@ -693,17 +698,58 @@ export function LibrarySettingsPage() {
           )}
         </div>
 
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] text-slate-500">
+            仅存本机 IndexedDB，随时切换其他 AI，无需配置坚果云
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const res = launchAiTarget(settings, {
+                  onFallbackHint: (msg) => showToast(msg, 'info'),
+                });
+                if (res.launched) {
+                  showToast(`正在测试跳转至「${res.target.label}」...`, 'info');
+                }
+              }}
+              className="rounded-xl border border-blue-200 bg-white px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50"
+            >
+              测试当前跳转
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveAiSettings}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+            >
+              <Save className="h-3.5 w-3.5" />
+              保存 AI 跳转配置
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* 3B. 坚果云 WebDAV 云同步 & 双学辅跨域代理（进阶可选） */}
+      <section className="space-y-4 rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
+              <HardDrive className="h-4 w-4 text-slate-600" />
+              坚果云 WebDAV 云同步 &amp; 双学辅跨域代理（进阶可选）
+            </h3>
+            <p className="mt-1 text-xs text-slate-500">
+              仅需多端自动同步进度，或在网页/PWA 中启用双学辅在线代理时再填写；单设备离线使用可跳过本区，用上方 <code className="font-mono">.examhub-backup</code> 本地备份即可。
+            </p>
+          </div>
+          {settings.last_sync_at && (
+            <span className="shrink-0 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700">
+              上次同步：{settings.last_sync_at.slice(0, 16).replace('T', ' ')}
+            </span>
+          )}
+        </div>
+
         {/* 代理 + WebDAV 云同步配置 */}
         <div className="grid grid-cols-1 gap-3.5 rounded-xl border border-slate-100 bg-slate-50/70 p-4 sm:grid-cols-2">
-          <div className="col-span-full flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-bold text-slate-700">☁️ 坚果云 WebDAV 云同步 &amp; 跨域代理</span>
-            {settings.last_sync_at && (
-              <span className="text-[11px] text-emerald-700">
-                上次同步：{settings.last_sync_at.slice(0, 16).replace('T', ' ')}
-              </span>
-            )}
-          </div>
-
           <label className="col-span-full space-y-1 text-xs font-medium text-slate-700">
             <span>Cloudflare Worker 代理地址（用于解决浏览器访问双学辅资料库与坚果云 CORS）</span>
             <input
@@ -763,20 +809,20 @@ export function LibrarySettingsPage() {
         <div className="flex flex-wrap items-center justify-end gap-2">
           <button
             type="button"
+            onClick={handleSaveSyncSettings}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+          >
+            <Save className="h-3.5 w-3.5" />
+            仅保存代理 / 云同步配置
+          </button>
+          <button
+            type="button"
             disabled={syncing}
             onClick={handleWebDavSyncNow}
             className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
           >
             {syncing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Cloud className="h-3.5 w-3.5" />}
             保存并立即双向云同步
-          </button>
-          <button
-            type="button"
-            onClick={handleSaveSettings}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
-          >
-            <Save className="h-3.5 w-3.5" />
-            仅保存配置到本机
           </button>
         </div>
       </section>
