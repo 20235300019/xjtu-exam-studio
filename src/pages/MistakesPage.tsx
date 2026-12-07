@@ -160,7 +160,7 @@ export function MistakesPage() {
 
   if (!activeCourseId) {
     return (
-      <div className="rounded-3xl bg-white p-8 text-center text-sm text-slate-500 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
+      <div className="rounded-3xl bg-white p-8 text-center text-sm text-slate-500 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:text-slate-400 dark:shadow-none">
         请先导入课程包或载入演示包。
       </div>
     );
@@ -175,7 +175,7 @@ export function MistakesPage() {
   return (
     <div className="space-y-5">
       {/* 薄弱考点权重诊断（默认收起仅保留前 3 高权重胶囊）+ 右上角 /mascot/mistakes-peek.png */}
-      <section className="relative mt-2 rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
+      <section className="relative mt-2 rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none">
         <MascotSticker
           src="/mascot/mistakes-peek.png"
           alt="错题诊断挂件"
@@ -185,10 +185,10 @@ export function MistakesPage() {
         <div className="flex flex-wrap items-start justify-between gap-3 pr-14 sm:pr-16">
           <div>
             <div className="flex items-center gap-2">
-              <Target className="h-4 w-4 text-rose-600" />
-              <h2 className="text-base font-bold text-slate-900">差异化权重错题本 &amp; 薄弱诊断</h2>
+              <Target className="h-4 w-4 text-rose-600 dark:text-rose-400" />
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">差异化权重错题本 &amp; 薄弱诊断</h2>
             </div>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               不会 (3.0，需连对 2 次彻底攻克) &gt; 卡顿 (1.8) &gt; 巩固中 (1.2) &gt; 粗心 (1.0)
             </p>
           </div>
@@ -196,7 +196,7 @@ export function MistakesPage() {
             <button
               type="button"
               onClick={() => handleExportReviewHandbook('pure')}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-900/50"
             >
               <FileDown className="h-3.5 w-3.5" />
               导出错题重做卷 PDF
@@ -204,7 +204,7 @@ export function MistakesPage() {
             <button
               type="button"
               onClick={() => handleExportReviewHandbook('solution')}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600"
             >
               <FileDown className="h-3.5 w-3.5" />
               导出《考前复盘手册》
@@ -272,7 +272,7 @@ export function MistakesPage() {
             )}
           </div>
         ) : (
-          <div className="mt-4 rounded-2xl bg-[#F4F6F8] p-4 text-xs text-slate-500">
+          <div className="mt-4 rounded-2xl bg-[#F4F6F8] p-4 text-xs text-slate-500 dark:bg-slate-800/70 dark:text-slate-400">
             目前还没有错题记录。
           </div>
         )}
@@ -280,20 +280,20 @@ export function MistakesPage() {
 
       {/* 分类错因归档《考前避坑清单》（默认折叠为单行紧凑状态条，展开支持单条标签清理） */}
       {(wrongTagTotal > 0 || partialTagTotal > 0 || carelessTagTotal > 0) && (
-        <section className="rounded-3xl bg-amber-50/75 px-5 py-3.5 shadow-[0_2px_14px_rgba(245,158,11,0.07)]">
+        <section className="rounded-3xl bg-amber-50/75 px-5 py-3.5 shadow-[0_2px_14px_rgba(245,158,11,0.07)] dark:border dark:border-amber-800/50 dark:bg-amber-950/30 dark:shadow-none">
           <button
             type="button"
             onClick={() => setPitfallExpanded((v) => !v)}
             className="flex w-full flex-wrap items-center justify-between gap-2 text-left"
           >
-            <div className="flex flex-wrap items-center gap-2 text-xs text-amber-950">
-              <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600" />
+            <div className="flex flex-wrap items-center gap-2 text-xs text-amber-950 dark:text-amber-200">
+              <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
               <span className="font-bold">考前避坑清单</span>
-              <span className="text-amber-800/90">
+              <span className="text-amber-800/90 dark:text-amber-300/80">
                 · 思路不会 {wrongTagTotal} · 卡顿半对 {partialTagTotal} · 计算粗心 {carelessTagTotal}
               </span>
             </div>
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/85 px-3 py-1 text-xs font-semibold text-amber-900">
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/85 px-3 py-1 text-xs font-semibold text-amber-900 dark:bg-slate-900/80 dark:text-amber-200">
               <span>{pitfallExpanded ? '收起' : '展开'}</span>
               {pitfallExpanded ? (
                 <ChevronUp className="h-3.5 w-3.5" />
@@ -304,14 +304,14 @@ export function MistakesPage() {
           </button>
 
           {pitfallExpanded && (
-            <div className="mt-3 grid grid-cols-1 gap-3 border-t border-amber-200/60 pt-3 md:grid-cols-3">
+            <div className="mt-3 grid grid-cols-1 gap-3 border-t border-amber-200/60 pt-3 dark:border-amber-800/50 md:grid-cols-3">
               {[
-                { title: '🔴 思路不会', list: weakStats.reasonStats.wrong, cls: 'bg-rose-100 text-rose-800' },
-                { title: '🟠 卡顿半对', list: weakStats.reasonStats.partial, cls: 'bg-orange-100 text-orange-800' },
-                { title: '🟡 计算粗心', list: weakStats.reasonStats.careless, cls: 'bg-yellow-100 text-yellow-800' },
+                { title: '🔴 思路不会', list: weakStats.reasonStats.wrong, cls: 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300' },
+                { title: '🟠 卡顿半对', list: weakStats.reasonStats.partial, cls: 'bg-orange-100 text-orange-800 dark:bg-orange-950/60 dark:text-orange-300' },
+                { title: '🟡 计算粗心', list: weakStats.reasonStats.careless, cls: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-950/60 dark:text-yellow-300' },
               ].map((grp) => (
-                <div key={grp.title} className="rounded-2xl bg-white/90 p-3">
-                  <div className="mb-2 text-xs font-bold text-slate-700">{grp.title}</div>
+                <div key={grp.title} className="rounded-2xl bg-white/90 p-3 dark:bg-slate-900/80">
+                  <div className="mb-2 text-xs font-bold text-slate-700 dark:text-slate-200">{grp.title}</div>
                   <div className="flex flex-wrap gap-1.5">
                     {grp.list.length > 0 ? (
                       grp.list.map((it) => (
@@ -367,10 +367,19 @@ export function MistakesPage() {
               key={t.id}
               type="button"
               onClick={() => setSevFilter(t.id)}
+              style={
+                active
+                  ? {
+                      backgroundColor: 'var(--course-accent)',
+                      borderColor: 'var(--course-accent)',
+                      color: 'var(--course-accent-contrast)',
+                    }
+                  : undefined
+              }
               className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
                 active
-                  ? 'border-slate-900 bg-slate-900 text-white'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  ? 'shadow-2xs'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
               }`}
             >
               {t.label} ({cnt})
@@ -384,13 +393,13 @@ export function MistakesPage() {
         {visibleMistakes.map(({ question, history, severity }, idx) => (
           <div key={question.id} className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="rounded-full bg-slate-900 px-2.5 py-0.5 font-semibold text-white">
+              <span className="rounded-full bg-slate-900 px-2.5 py-0.5 font-semibold text-white dark:bg-slate-700">
                 {severity.label}
               </span>
-              <span className="text-slate-500">
+              <span className="text-slate-500 dark:text-slate-400">
                 权重 {severity.weight.toFixed(1)} · 历史作答 {history.length} 次
               </span>
-              <span className="ml-auto flex items-center gap-1 text-[11px] text-slate-500">
+              <span className="ml-auto flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
                 <AlertCircle className="h-3 w-3" />
                 轨迹：
                 {history
@@ -423,13 +432,13 @@ export function MistakesPage() {
           </div>
         ))}
         {visibleMistakes.length === 0 && (
-          <div className="rounded-3xl bg-white p-8 text-center text-sm text-slate-500 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
+          <div className="rounded-3xl bg-white p-8 text-center text-sm text-slate-500 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:text-slate-400 dark:shadow-none">
             <MascotSticker
               src="/mascot/mistakes-clear.png"
               alt="待攻克错题清零"
               className="mx-auto mb-3 w-28 object-contain"
             />
-            <p className="font-semibold text-slate-700">当前待攻克错题已清零，状态太棒了！</p>
+            <p className="font-semibold text-slate-700 dark:text-slate-200">当前待攻克错题已清零，状态太棒了！</p>
             <p className="mt-1 text-xs text-slate-400">
               {selectedKp || selectedTags.length > 0
                 ? '可清除考点或标签筛选后查看其余错题'

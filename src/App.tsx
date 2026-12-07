@@ -1,12 +1,19 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import {
+  applyCourseAccentToDocument,
+  applyThemeToDocument,
+  getSystemPrefersDark,
+  readCachedThemeMode,
+  writeCachedThemeMode,
+} from '@/core';
 import { AppShell } from '@/components/layout/AppShell';
 import { ErrorBoundary } from '@/components/layout/ErrorBoundary';
 import { PwaUpdatePrompt } from '@/components/layout/PwaUpdatePrompt';
 import { AskAiModal } from '@/components/modals/AskAiModal';
 import { SelectionPopover } from '@/components/modals/SelectionPopover';
 import { PrintPaperOverlay } from '@/components/print/PrintPaperOverlay';
-import { db, requestPersistentStorage } from '@/storage';
+import { db, loadAppSettings, requestPersistentStorage } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
 
 const OverviewPage = lazy(() =>
@@ -30,7 +37,7 @@ const LibrarySettingsPage = lazy(() =>
 
 function PageLoadingFallback() {
   return (
-    <div className="flex min-h-48 items-center justify-center rounded-3xl bg-white/70 p-8 text-xs font-medium text-slate-500 shadow-[0_2px_14px_rgba(15,23,42,0.03)]">
+    <div className="flex min-h-48 items-center justify-center rounded-3xl bg-white/70 p-8 text-xs font-medium text-slate-500 shadow-[0_2px_14px_rgba(15,23,42,0.03)] dark:bg-slate-900/70 dark:text-slate-400 dark:shadow-none">
       正在加载页面模块...
     </div>
   );
@@ -47,7 +54,27 @@ export function App() {
     closeAskAi,
   } = useAppStore();
   const courses = useLiveQuery(() => db.courses.toArray(), [], []);
+  const settings = useLiveQuery(() => loadAppSettings(), [], null);
+  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => getSystemPrefersDark());
   const activeCourse = courses.find((c) => c.id === activeCourseId) ?? courses[0] ?? null;
+  const themeMode = settings?.theme_mode ?? readCachedThemeMode();
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (e: MediaQueryListEvent) => setSystemPrefersDark(e.matches);
+    setSystemPrefersDark(mq.matches);
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
+
+  useEffect(() => {
+    const effective = applyThemeToDocument(themeMode, systemPrefersDark);
+    if (settings) {
+      writeCachedThemeMode(settings.theme_mode);
+    }
+    applyCourseAccentToDocument(activeCourse?.color, effective === 'dark');
+  }, [themeMode, systemPrefersDark, settings, activeCourse?.color]);
 
   useEffect(() => {
     if (courses.length > 0 && !courses.some((c) => c.id === activeCourseId)) {

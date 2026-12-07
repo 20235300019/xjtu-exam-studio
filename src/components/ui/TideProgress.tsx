@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { hexToRgb, resolveCourseThemeTokens } from '@/core/theme';
 
 export interface TideProgressProps {
   /** 百分比数值（0~100，纯受控只读） */
@@ -12,23 +13,8 @@ export interface TideProgressProps {
   className?: string;
 }
 
-function hexToRgb(hex: string): [number, number, number] {
-  const clean = hex.replace('#', '').trim();
-  if (clean.length === 3) {
-    const r = Number.parseInt(clean[0] + clean[0], 16);
-    const g = Number.parseInt(clean[1] + clean[1], 16);
-    const b = Number.parseInt(clean[2] + clean[2], 16);
-    return [r, g, b];
-  }
-  if (clean.length === 6) {
-    const r = Number.parseInt(clean.slice(0, 2), 16);
-    const g = Number.parseInt(clean.slice(2, 4), 16);
-    const b = Number.parseInt(clean.slice(4, 6), 16);
-    if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) {
-      return [r, g, b];
-    }
-  }
-  return [27, 35, 78];
+function safeHexToRgb(hex: string): [number, number, number] {
+  return hexToRgb(hex);
 }
 
 /**
@@ -81,6 +67,7 @@ export function TideProgress({
     st.reducedMotion = Boolean(motionQuery?.matches);
 
     const drawFrame = () => {
+      const isDark = document.documentElement.classList.contains('dark');
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const pixelSize = Math.round(size * dpr);
       if (canvas.width !== pixelSize || canvas.height !== pixelSize) {
@@ -107,7 +94,9 @@ export function TideProgress({
       const ampFront = st.reducedMotion ? 0 : 2.6 * Math.max(0, edgeFade);
       const ampBack = st.reducedMotion ? 0 : 2.0 * Math.max(0, edgeFade);
 
-      const [r, g, b] = hexToRgb(st.color);
+      const waveTokens = resolveCourseThemeTokens(st.color, isDark);
+      const waveColor = isDark ? waveTokens.accent : st.color;
+      const [r, g, b] = safeHexToRgb(waveColor);
       const buildWavePath = (amp: number, freq: number, phaseOffset: number) => {
         ctx.beginPath();
         if (level <= 0.001) {
@@ -127,19 +116,19 @@ export function TideProgress({
         ctx.closePath();
       };
 
-      // 2. 后层波浪（同色 16% 透明度）
+      // 2. 后层波浪（同色 16% / 深色模式 24% 透明度）
       if (level > 0.001 && level < 0.999) {
         buildWavePath(ampBack, 2.1, st.phase * 0.78 + 1.85);
-        ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.16)`;
+        ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${isDark ? 0.24 : 0.16})`;
         ctx.fill();
       }
 
-      // 3. 水面上深墨文字（#18181B）
+      // 3. 水面上文字（浅色模式深墨 #18181B，深色模式浅灰白 #F1F5F9）
       const fontSize = Math.max(11, Math.round(size * 0.235));
       ctx.font = `700 ${fontSize}px -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#18181B';
+      ctx.fillStyle = isDark ? '#F1F5F9' : '#18181B';
       ctx.fillText(st.pctText, cx, cy + 0.5);
 
       // 4. 前层深色墨水主波 + ctx.clip() 跨水线纯白反色文字
@@ -148,10 +137,10 @@ export function TideProgress({
         buildWavePath(ampFront, 2.3, st.phase);
         ctx.clip();
 
-        ctx.fillStyle = st.color;
+        ctx.fillStyle = waveColor;
         ctx.fillRect(0, 0, size, size);
 
-        ctx.fillStyle = '#FFFFFF';
+        ctx.fillStyle = isDark ? waveTokens.accentContrast : '#FFFFFF';
         ctx.fillText(st.pctText, cx, cy + 0.5);
         ctx.restore();
       }
@@ -260,9 +249,22 @@ export function TideProgress({
     };
     motionQuery?.addEventListener?.('change', onMotionChange);
 
+    // 监听主题切换（.dark class 变化）时立即重绘文字反色
+    const themeObserver =
+      typeof MutationObserver !== 'undefined'
+        ? new MutationObserver(() => {
+            drawFrame();
+          })
+        : null;
+    themeObserver?.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class'],
+    });
+
     return () => {
       stopLoop();
       observer?.disconnect();
+      themeObserver?.disconnect();
       document.removeEventListener('visibilitychange', onVisibilityChange);
       motionQuery?.removeEventListener?.('change', onMotionChange);
     };
@@ -276,7 +278,7 @@ export function TideProgress({
       aria-valuemin={0}
       aria-valuemax={100}
       style={{ width: size, height: size }}
-      className={`relative shrink-0 overflow-hidden rounded-full bg-[#FAFBFD] border border-slate-900/10 shadow-[inset_0_2px_4px_rgba(255,255,255,0.9),inset_0_-2px_4px_rgba(15,23,42,0.08)] ${className}`}
+      className={`relative shrink-0 overflow-hidden rounded-full border border-slate-900/10 bg-[#FAFBFD] shadow-[inset_0_2px_4px_rgba(255,255,255,0.9),inset_0_-2px_4px_rgba(15,23,42,0.08)] dark:border-white/15 dark:bg-slate-800/95 dark:shadow-[inset_0_2px_4px_rgba(255,255,255,0.08),inset_0_-2px_4px_rgba(0,0,0,0.45)] ${className}`}
     >
       <canvas
         ref={canvasRef}

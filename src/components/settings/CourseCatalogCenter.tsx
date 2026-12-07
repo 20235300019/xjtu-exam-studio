@@ -259,21 +259,21 @@ export function CourseCatalogCenter({
   return (
     <section
       id="course-catalog-center"
-      className="rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(15,23,42,0.04)] sm:p-6"
+      className="rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none sm:p-6"
     >
       {/* 标题与折叠控制 */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
-            <CloudDownload className="h-4.5 w-4.5 text-blue-600" />
+          <h2 className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-slate-100">
+            <CloudDownload className="h-4.5 w-4.5" style={{ color: 'var(--course-accent-fg)' }} />
             选课中心（在线课程包索引）
             {upgradableCount > 0 && (
-              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
                 {upgradableCount} 门可升级
               </span>
             )}
           </h2>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             按学科分类批量选课安装与无损版本升级（个人作答记录、错题与笔记 100% 保留）。
           </p>
         </div>
@@ -281,7 +281,7 @@ export function CourseCatalogCenter({
         <button
           type="button"
           onClick={() => setCollapsed((v) => !v)}
-          className="inline-flex min-h-9 touch-manipulation items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+          className="inline-flex min-h-9 touch-manipulation items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
         >
           {collapsed ? (
             <>
@@ -307,14 +307,18 @@ export function CourseCatalogCenter({
                 onChange={(e) => setUrlInput(e.target.value)}
                 disabled={loading || installing}
                 placeholder="填写在线 catalog.json 索引地址（如 GitHub Pages / R2 / 本地静态服务）"
-                className="min-h-10 w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pr-3 pl-8 text-xs focus:border-blue-500 focus:bg-white focus:outline-none"
+                className="min-h-10 w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pr-3 pl-8 text-xs text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:bg-slate-900"
               />
             </div>
             <button
               type="button"
               disabled={loading || installing}
               onClick={handleRefreshCatalog}
-              className="inline-flex min-h-10 touch-manipulation items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-blue-700 disabled:opacity-50"
+              style={{
+                backgroundColor: 'var(--course-accent)',
+                color: 'var(--course-accent-contrast)',
+              }}
+              className="inline-flex min-h-10 touch-manipulation items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition hover:opacity-90 disabled:opacity-50"
             >
               {loading ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -327,13 +331,13 @@ export function CourseCatalogCenter({
 
           {/* 未配置目录的温和离线引导 */}
           {!urlInput.trim() && !catalog && !loading && (
-            <div className="rounded-2xl border border-slate-200/80 bg-slate-50/80 px-4 py-3 text-xs leading-relaxed text-slate-600">
+            <div className="rounded-2xl border border-slate-200/80 bg-slate-50/80 px-4 py-3 text-xs leading-relaxed text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
               尚未配置在线目录地址（软件保持开箱即用离线优先，未配置不报错）。你可以填入班级或个人托管的{' '}
-              <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px] text-slate-700">
+              <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px] text-slate-700 dark:bg-slate-900 dark:text-slate-200">
                 catalog.json
               </code>{' '}
               地址并点击「刷新目录」，或直接使用下方的本地{' '}
-              <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px] text-slate-700">
+              <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px] text-slate-700 dark:bg-slate-900 dark:text-slate-200">
                 .examhub
               </code>{' '}
               文件导入 / 单 URL 导入。
@@ -454,8 +458,8 @@ export function CourseCatalogCenter({
                         onClick={() => togglePackSelection(pack.pack_id)}
                         className={`group flex w-full touch-manipulation flex-col justify-between rounded-2xl border p-4 text-left transition ${
                           checked
-                            ? 'border-blue-500 bg-blue-50/45 ring-1 ring-blue-500/20'
-                            : 'border-slate-200/85 bg-slate-50/50 hover:border-slate-300 hover:bg-white'
+                            ? 'border-blue-500 bg-blue-50/45 ring-1 ring-blue-500/20 dark:border-blue-400 dark:bg-blue-950/35'
+                            : 'border-slate-200/85 bg-slate-50/50 hover:border-slate-300 hover:bg-white dark:border-slate-800 dark:bg-slate-800/50 dark:hover:border-slate-700 dark:hover:bg-slate-800'
                         } disabled:cursor-not-allowed disabled:opacity-70`}
                       >
                         <div>
@@ -465,11 +469,11 @@ export function CourseCatalogCenter({
                                 className="h-3 w-3 shrink-0 rounded-full"
                                 style={{ backgroundColor: pack.course.color || '#2563eb' }}
                               />
-                              <span className="truncate text-sm font-bold text-slate-900">
+                              <span className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">
                                 {pack.course.name}
                               </span>
                               {pack.course.code && (
-                                <span className="hidden rounded bg-slate-200/70 px-1.5 py-0.5 font-mono text-[10px] text-slate-600 sm:inline">
+                                <span className="hidden rounded bg-slate-200/70 px-1.5 py-0.5 font-mono text-[10px] text-slate-600 dark:bg-slate-700 dark:text-slate-300 sm:inline">
                                   {pack.course.code}
                                 </span>
                               )}
@@ -479,7 +483,7 @@ export function CourseCatalogCenter({
                               className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition ${
                                 checked
                                   ? 'border-blue-600 bg-blue-600 text-white'
-                                  : 'border-slate-300 bg-white text-transparent group-hover:border-blue-400'
+                                  : 'border-slate-300 bg-white text-transparent group-hover:border-blue-400 dark:border-slate-600 dark:bg-slate-900'
                               }`}
                             >
                               <Check className="h-3.5 w-3.5" />
@@ -489,40 +493,40 @@ export function CourseCatalogCenter({
                           {/* 版本与状态标签 */}
                           <div className="mt-2 flex flex-wrap items-center gap-1.5">
                             {status === 'not_installed' && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-slate-200/80 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                              <span className="inline-flex items-center gap-1 rounded-full bg-slate-200/80 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:bg-slate-700 dark:text-slate-200">
                                 未安装 · v{pack.version}
                               </span>
                             )}
                             {status === 'installed' && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
                                 <CheckCircle2 className="h-3 w-3" />
                                 已装 v{localVersion}
                               </span>
                             )}
                             {status === 'upgradable' && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
                                 <ArrowUpCircle className="h-3 w-3" />
                                 可升级 v{localVersion} → v{pack.version}
                               </span>
                             )}
-                            <span className="rounded-full bg-white px-2 py-0.5 text-[11px] text-slate-500 ring-1 ring-slate-200/70">
+                            <span className="rounded-full bg-white px-2 py-0.5 text-[11px] text-slate-500 ring-1 ring-slate-200/70 dark:bg-slate-900 dark:text-slate-400 dark:ring-slate-700">
                               {pack.category}
                             </span>
                           </div>
 
                           {pack.description && (
-                            <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-slate-500">
+                            <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
                               {pack.description}
                             </p>
                           )}
                         </div>
 
-                        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/60 pt-2.5 text-[11px] text-slate-500">
+                        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/60 pt-2.5 text-[11px] text-slate-500 dark:border-slate-700/60 dark:text-slate-400">
                           <span className="inline-flex items-center gap-1">
                             <BookOpen className="h-3 w-3 text-slate-400" />
                             {chaptersCount} 章 · {questionsCount} 题 · {cardsCount} 卡
                           </span>
-                          <span className="font-mono text-slate-500">
+                          <span className="font-mono text-slate-500 dark:text-slate-400">
                             {formatSizeKb(pack.size_bytes)}
                           </span>
                         </div>

@@ -203,16 +203,16 @@ export function AskAiModal({
       <div
         role="dialog"
         aria-modal="true"
-        className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+        className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
       >
         {/* 弹窗头部 */}
-        <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+        <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4 dark:border-slate-800">
           <div>
-            <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
-              <Sparkles className="h-4 w-4 text-blue-600" />
+            <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-slate-100">
+              <Sparkles className="h-4 w-4" style={{ color: 'var(--course-accent-fg)' }} />
               AI 课程助教 · 划词/单题追问
             </h3>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               {question
                 ? `关联题目：${question.id}（第${question.chapter_no}章 · ${question.knowledge_point}）`
                 : `课程：${courseName}`}
@@ -221,7 +221,7 @@ export function AskAiModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
           >
             <X className="h-4 w-4" />
           </button>
@@ -229,8 +229,8 @@ export function AskAiModal({
 
         <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
           {selectedText && (
-            <div className="rounded-xl border-l-4 border-indigo-500 bg-indigo-50/60 px-3.5 py-2.5 text-xs text-slate-700">
-              <div className="mb-0.5 font-semibold text-indigo-900">划选片段：</div>
+            <div className="rounded-xl border-l-4 border-indigo-500 bg-indigo-50/60 px-3.5 py-2.5 text-xs text-slate-700 dark:bg-indigo-950/40 dark:text-slate-200">
+              <div className="mb-0.5 font-semibold text-indigo-900 dark:text-indigo-300">划选片段：</div>
               <div className="line-clamp-4">{selectedText}</div>
             </div>
           )}
@@ -244,8 +244,8 @@ export function AskAiModal({
                 onClick={() => setPrompt(qp)}
                 className={`rounded-full border px-2.5 py-1 text-[11px] transition ${
                   prompt === qp
-                    ? 'border-blue-400 bg-blue-50 font-semibold text-blue-700'
-                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 hover:bg-blue-50'
+                    ? 'border-blue-400 bg-blue-50 font-semibold text-blue-700 dark:border-blue-500 dark:bg-blue-950/60 dark:text-blue-300'
+                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 hover:bg-blue-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
                 }`}
               >
                 {qp}
@@ -258,7 +258,7 @@ export function AskAiModal({
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             placeholder="输入你的追问（留空将自动按「请结合本题考点，分步讲透解题思路与易错点」提问）..."
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm focus:border-blue-500 focus:bg-white focus:outline-none"
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:bg-slate-900"
           />
 
           {/* 操作按钮栏：左下轻量次级按钮，右下主推 Gemini 协同 */}
@@ -277,7 +277,7 @@ export function AskAiModal({
               <button
                 type="button"
                 onClick={() => setManualMode((v) => !v)}
-                className="min-h-10 rounded-xl px-2 text-xs font-medium text-slate-500 hover:text-blue-600"
+                className="min-h-10 rounded-xl px-2 text-xs font-medium text-slate-500 hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-400"
               >
                 {manualMode ? '收起粘贴归档' : '手动粘贴归档'}
               </button>
@@ -286,7 +286,11 @@ export function AskAiModal({
             <button
               type="button"
               onClick={handleCopyAndJumpAi}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-blue-600/20 transition hover:bg-blue-700 active:scale-[0.98]"
+              style={{
+                backgroundColor: 'var(--course-accent)',
+                color: 'var(--course-accent-contrast)',
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold shadow-sm transition hover:opacity-90 active:scale-[0.98]"
             >
               <ExternalLink className="h-3.5 w-3.5" />
               📋 复制上下文并跳转 {aiTarget.label}

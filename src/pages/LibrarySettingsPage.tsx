@@ -10,15 +10,18 @@ import {
   HardDrive,
   Link2,
   Loader2,
+  Monitor,
+  Moon,
   Package,
   RefreshCw,
   Save,
   SlidersHorizontal,
   Sparkles,
+  Sun,
   Trash2,
   Upload,
 } from 'lucide-react';
-import { sortChaptersByOrder } from '@/core';
+import { sortChaptersByOrder, writeCachedThemeMode } from '@/core';
 import { ChapterOrderCalibrator } from '@/components/settings/ChapterOrderCalibrator';
 import { CourseCatalogCenter } from '@/components/settings/CourseCatalogCenter';
 import {
@@ -60,6 +63,7 @@ import {
   DEFAULT_APP_SETTINGS,
   DEFAULT_V2_USER_PREFERENCES,
   type AppSettings,
+  type ThemeMode,
 } from '@/types';
 
 export function LibrarySettingsPage() {
@@ -273,6 +277,12 @@ export function LibrarySettingsPage() {
     showToast(`已保存 AI 跳转配置至本机（当前目标：${target.label}）`, 'success');
   };
 
+  const handleThemeModeChange = async (mode: ThemeMode) => {
+    writeCachedThemeMode(mode);
+    const saved = await saveAppSettings({ theme_mode: mode });
+    setSettings(saved);
+  };
+
   const handleSaveSyncSettings = async () => {
     await saveAppSettings({
       materials_proxy_url: settings.materials_proxy_url,
@@ -309,17 +319,61 @@ export function LibrarySettingsPage() {
 
   return (
     <div className="space-y-6">
-      {/* 0. 应用版本与架构说明（自顶部栏下沉，释放顶部空间） */}
-      <section className="flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-white px-6 py-4 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
+      {/* 0. 应用版本、外观主题与架构说明 */}
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-white px-6 py-4 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none">
         <div className="flex flex-wrap items-center gap-2.5">
-          <span className="text-sm font-bold text-slate-900">XJTU Exam Studio</span>
-          <span className="rounded-full bg-blue-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-blue-700">
-            v2.0.0-dev
+          <span className="text-sm font-bold text-slate-900 dark:text-slate-100">XJTU Exam Studio</span>
+          <span
+            className="rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold"
+            style={{
+              backgroundColor: 'var(--course-accent-soft)',
+              color: 'var(--course-accent-fg)',
+            }}
+          >
+            v2.1.0-dev
+          </span>
+          <span className="hidden text-xs text-slate-500 dark:text-slate-400 sm:inline">
+            离线优先 · 课程包分离 · AI 划词批改 · 多端 WebDAV 同步
           </span>
         </div>
-        <p className="text-xs text-slate-500">
-          离线优先 · 课程包分离 · AI 划词批改 · 多端 WebDAV 同步
-        </p>
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-medium text-slate-500 dark:text-slate-400">外观：</span>
+          <div className="inline-flex rounded-full bg-slate-100 p-1 dark:bg-slate-800">
+            {(
+              [
+                { id: 'light', label: '浅色', icon: Sun },
+                { id: 'dark', label: '深色', icon: Moon },
+                { id: 'system', label: '跟随系统', icon: Monitor },
+              ] as const
+            ).map((opt) => {
+              const Icon = opt.icon;
+              const active = settings.theme_mode === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => void handleThemeModeChange(opt.id)}
+                  style={
+                    active
+                      ? {
+                          backgroundColor: 'var(--course-accent)',
+                          color: 'var(--course-accent-contrast)',
+                        }
+                      : undefined
+                  }
+                  className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold transition ${
+                    active
+                      ? 'shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{opt.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </section>
 
       {/* 0.5 选课中心（在线课程包索引与批量安装/升级） */}
@@ -340,14 +394,14 @@ export function LibrarySettingsPage() {
       />
 
       {/* 1. 课程包管理（本地多选 + URL 订阅） */}
-      <section className="rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
+      <section className="rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
-              <Package className="h-4 w-4 text-blue-600" />
+            <h2 className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-slate-100">
+              <Package className="h-4 w-4" style={{ color: 'var(--course-accent-fg)' }} />
               本地课程包管理（.examhub）
             </h2>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               支持本地多选导入与 URL 订阅更新；升级同 ID 课程包绝不覆盖个人刷题记录。
             </p>
           </div>
@@ -364,7 +418,11 @@ export function LibrarySettingsPage() {
               type="button"
               disabled={busy}
               onClick={() => packInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+              style={{
+                backgroundColor: 'var(--course-accent)',
+                color: 'var(--course-accent-contrast)',
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition hover:opacity-90 disabled:opacity-50"
             >
               <Upload className="h-3.5 w-3.5" />
               导入 .examhub（可多选）
@@ -373,7 +431,7 @@ export function LibrarySettingsPage() {
               type="button"
               disabled={busy}
               onClick={handleLoadDemo}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
               <Sparkles className="h-3.5 w-3.5 text-amber-500" />
               载入 5 题演示包
@@ -390,14 +448,14 @@ export function LibrarySettingsPage() {
               value={packUrl}
               onChange={(e) => setPackUrl(e.target.value)}
               placeholder="可选：粘贴 .examhub 课程包直链 URL（如 GitHub Releases / 班级分享直链）一键订阅导入..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pr-3 pl-8 text-xs focus:border-blue-500 focus:bg-white focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pr-3 pl-8 text-xs text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:bg-slate-900"
             />
           </div>
           <button
             type="button"
             disabled={busy || !packUrl.trim()}
             onClick={() => handleImportFromUrl()}
-            className="rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-50"
+            className="rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 disabled:opacity-50 dark:border-blue-800/60 dark:bg-blue-950/50 dark:text-blue-300 dark:hover:bg-blue-900/50"
           >
             URL 订阅导入
           </button>
@@ -407,7 +465,7 @@ export function LibrarySettingsPage() {
           {courses.map((c) => (
             <div
               key={c.id}
-              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50/70 p-4"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/60"
             >
               <div>
                 <div className="flex items-center gap-2">
@@ -415,12 +473,12 @@ export function LibrarySettingsPage() {
                     className="h-2.5 w-2.5 rounded-full"
                     style={{ backgroundColor: c.color }}
                   />
-                  <span className="text-sm font-bold text-slate-900">{c.name}</span>
-                  <span className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[11px] text-slate-600">
+                  <span className="text-sm font-bold text-slate-900 dark:text-slate-100">{c.name}</span>
+                  <span className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[11px] text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
                     {c.pack_id} · v{c.version}
                   </span>
                 </div>
-                <div className="mt-1 text-xs text-slate-500">
+                <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                   作者：{c.author} · 更新于 {c.updated_at.slice(0, 10)}
                 </div>
               </div>
@@ -430,7 +488,7 @@ export function LibrarySettingsPage() {
                     type="button"
                     disabled={busy}
                     onClick={() => handleImportFromUrl(c.source_url)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                    className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-800/60 dark:bg-blue-950/50 dark:text-blue-300 dark:hover:bg-blue-900/50"
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
                     检查更新
@@ -439,7 +497,7 @@ export function LibrarySettingsPage() {
                 <button
                   type="button"
                   onClick={() => handleExportPack(c.id)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
                 >
                   <Download className="h-3.5 w-3.5" />
                   导出 .examhub
@@ -447,7 +505,7 @@ export function LibrarySettingsPage() {
                 <button
                   type="button"
                   onClick={() => handleUninstall(c.id, c.name)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-900/50"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   卸载
@@ -456,7 +514,7 @@ export function LibrarySettingsPage() {
             </div>
           ))}
           {courses.length === 0 && (
-            <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-xs text-slate-500">
+            <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
               暂未安装任何课程包。点击上方按钮导入 .examhub 文件，或一键载入 5 题演示包。
             </div>
           )}
@@ -464,14 +522,14 @@ export function LibrarySettingsPage() {
       </section>
 
       {/* 2. 个人进度备份与多端合并 (.examhub-backup) */}
-      <section className="rounded-3xl bg-gradient-to-br from-emerald-50/75 via-white to-teal-50/45 p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
+      <section className="rounded-3xl bg-gradient-to-br from-emerald-50/75 via-white to-teal-50/45 p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-emerald-900/40 dark:from-emerald-950/35 dark:via-slate-900 dark:to-teal-950/25 dark:shadow-none">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-              <ArchiveRestore className="h-4 w-4 text-emerald-600" />
+            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+              <ArchiveRestore className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
               个人进度备份与多端合并（.examhub-backup）
             </h3>
-            <p className="mt-1 text-xs text-slate-600">
+            <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
               包含作答历史、错因标签、收藏、AI 笔记、自组卷、计划打卡与单双周排班（不含 API Key），导入按 UUID 智能合并。
             </p>
           </div>
@@ -495,7 +553,7 @@ export function LibrarySettingsPage() {
               type="button"
               disabled={busy}
               onClick={handleBackupExport}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-white px-4 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-50"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-white px-4 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
             >
               <Download className="h-3.5 w-3.5" />
               导出当前设备进度包
@@ -504,17 +562,17 @@ export function LibrarySettingsPage() {
         </div>
 
         <div className="mt-4 grid grid-cols-3 gap-3 text-center">
-          <div className="rounded-xl bg-white p-3 shadow-2xs">
-            <div className="text-lg font-bold text-slate-900">{totalQuestions}</div>
-            <div className="text-xs text-slate-500">本地离线题目</div>
+          <div className="rounded-xl bg-white p-3 shadow-2xs dark:bg-slate-800/80">
+            <div className="text-lg font-bold text-slate-900 dark:text-slate-100">{totalQuestions}</div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">本地离线题目</div>
           </div>
-          <div className="rounded-xl bg-white p-3 shadow-2xs">
-            <div className="text-lg font-bold text-blue-700">{totalAttempts}</div>
-            <div className="text-xs text-slate-500">作答记录 (UUID)</div>
+          <div className="rounded-xl bg-white p-3 shadow-2xs dark:bg-slate-800/80">
+            <div className="text-lg font-bold text-blue-700 dark:text-blue-400">{totalAttempts}</div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">作答记录 (UUID)</div>
           </div>
-          <div className="rounded-xl bg-white p-3 shadow-2xs">
-            <div className="text-lg font-bold text-indigo-700">{totalQaNotes}</div>
-            <div className="text-xs text-slate-500">AI 疑难问答笔记</div>
+          <div className="rounded-xl bg-white p-3 shadow-2xs dark:bg-slate-800/80">
+            <div className="text-lg font-bold text-indigo-700 dark:text-indigo-400">{totalQaNotes}</div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">AI 疑难问答笔记</div>
           </div>
         </div>
 
@@ -522,8 +580,8 @@ export function LibrarySettingsPage() {
           <div
             className={`mt-3 rounded-xl border px-3.5 py-2 text-xs ${
               storageStatus.persisted
-                ? 'border-emerald-200 bg-white text-emerald-800'
-                : 'border-amber-200 bg-amber-50 text-amber-900'
+                ? 'border-emerald-200 bg-white text-emerald-800 dark:border-emerald-800/60 dark:bg-slate-900/80 dark:text-emerald-300'
+                : 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200'
             }`}
           >
             {storageStatus.persisted ? (
@@ -540,18 +598,18 @@ export function LibrarySettingsPage() {
       </section>
 
       {/* 3A. AI 助教跳转目标设置（纯本机生效，无需 API Key 与云同步） */}
-      <section className="space-y-4 rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
+      <section className="space-y-4 rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none">
         <div>
-          <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-            <Sparkles className="h-4 w-4 text-blue-600" />
+          <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+            <Sparkles className="h-4 w-4" style={{ color: 'var(--course-accent-fg)' }} />
             AI 助教跳转目标设置（纯本机生效 · 不强绑 API Key）
           </h3>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             选择跳转到 Gemini、DeepSeek、ChatGPT、Kimi、豆包等网页版或本机 App，配置仅保存在当前设备。
           </p>
         </div>
 
-        <div className="space-y-3.5 rounded-xl border border-slate-100 bg-slate-50/70 p-4">
+        <div className="space-y-3.5 rounded-xl border border-slate-100 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/60">
           {/* 三态跳转模式选择器 */}
           <div className="flex flex-wrap gap-1.5">
             {(
@@ -739,26 +797,26 @@ export function LibrarySettingsPage() {
       </section>
 
       {/* 3B. 坚果云 WebDAV 云同步 & 双学辅跨域代理（进阶可选） */}
-      <section className="space-y-4 rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
+      <section className="space-y-4 rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-              <HardDrive className="h-4 w-4 text-slate-600" />
+            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+              <HardDrive className="h-4 w-4 text-slate-600 dark:text-slate-400" />
               坚果云 WebDAV 云同步 &amp; 双学辅跨域代理（进阶可选）
             </h3>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               仅需多端自动同步进度，或在网页/PWA 中启用双学辅在线代理时再填写；单设备离线使用可跳过本区，用上方 <code className="font-mono">.examhub-backup</code> 本地备份即可。
             </p>
           </div>
           {settings.last_sync_at && (
-            <span className="shrink-0 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700">
+            <span className="shrink-0 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
               上次同步：{settings.last_sync_at.slice(0, 16).replace('T', ' ')}
             </span>
           )}
         </div>
 
         {/* 代理 + WebDAV 云同步配置 */}
-        <div className="grid grid-cols-1 gap-3.5 rounded-xl border border-slate-100 bg-slate-50/70 p-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3.5 rounded-xl border border-slate-100 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/60 sm:grid-cols-2">
           <label className="col-span-full space-y-1 text-xs font-medium text-slate-700">
             <span>Cloudflare Worker 代理地址（用于解决浏览器访问双学辅资料库与坚果云 CORS）</span>
             <input
@@ -837,21 +895,21 @@ export function LibrarySettingsPage() {
       </section>
 
       {/* 3.5 v2.0 扩展能力开关（合理默认 · 按需开启） */}
-      <section className="rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
+      <section className="rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-              <SlidersHorizontal className="h-4 w-4 text-indigo-600" />
+            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+              <SlidersHorizontal className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
               v2.0 扩展能力开关（合理默认 · 按需开启）
             </h3>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               默认全章节开放、开箱即刷；可按课程独立开启「已学进度门控」、校准教材章节顺序或设定「自定义档」默认题量。
             </p>
           </div>
           <button
             type="button"
             onClick={() => setShowV2Switches((v) => !v)}
-            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
           >
             {showV2Switches ? (
               <>
@@ -1033,16 +1091,17 @@ export function LibrarySettingsPage() {
       </section>
 
       {/* 4. 开发者工具：JSON 批量批改入库 */}
-      <section className="rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
+      <section className="rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none">
         <div className="flex items-center justify-between">
-          <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
-            <FileJson className="h-4 w-4 text-slate-600" />
+          <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+            <FileJson className="h-4 w-4 text-slate-600 dark:text-slate-400" />
             批改 JSON / AI 笔记归档快捷导入（兼容 AGY 批改与 [XJTU_QA_ARCHIVE]）
           </h3>
           <button
             type="button"
             onClick={() => setShowJsonImport((v) => !v)}
-            className="text-xs font-semibold text-blue-600 hover:underline"
+            className="text-xs font-semibold hover:underline"
+            style={{ color: 'var(--course-accent-fg)' }}
           >
             {showJsonImport ? '收起' : '展开粘贴框'}
           </button>
@@ -1054,12 +1113,12 @@ export function LibrarySettingsPage() {
               value={batchJsonText}
               onChange={(e) => setBatchJsonText(e.target.value)}
               placeholder='粘贴批改 JSON（如 { "plan_id": "LA-W11-D1", "records": [...] }）或单题追问归档块 [XJTU_QA_ARCHIVE]...[/XJTU_QA_ARCHIVE]'
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-xs focus:border-blue-500 focus:bg-white focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-xs text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:bg-slate-900"
             />
             <button
               type="button"
               onClick={handleBatchJsonGrading}
-              className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+              className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600"
             >
               解析并写入本地库
             </button>

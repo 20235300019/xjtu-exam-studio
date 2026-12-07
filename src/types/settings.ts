@@ -1,6 +1,8 @@
 export type AiLaunchMode = 'web' | 'ios_shortcut' | 'native_scheme';
+export type ThemeMode = 'light' | 'dark' | 'system';
 
 export interface AppSettings {
+  theme_mode: ThemeMode;
   gemini_app_url: string;
   ai_launch_mode: AiLaunchMode;
   ai_target_label: string;
@@ -18,6 +20,7 @@ export interface AppSettings {
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
+  theme_mode: 'system',
   gemini_app_url: 'https://gemini.google.com/app',
   ai_launch_mode: 'web',
   ai_target_label: 'Gemini',

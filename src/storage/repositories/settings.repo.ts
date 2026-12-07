@@ -37,6 +37,10 @@ export async function loadAppSettings(): Promise<AppSettings> {
   // 显式提取有效配置字段，静默忽略旧版本残留的 API Key / 模型等废弃字段
   return {
     ...aiSettings,
+    theme_mode:
+      raw.theme_mode === 'light' || raw.theme_mode === 'dark' || raw.theme_mode === 'system'
+        ? raw.theme_mode
+        : DEFAULT_APP_SETTINGS.theme_mode,
     materials_proxy_url:
       typeof raw.materials_proxy_url === 'string'
         ? raw.materials_proxy_url

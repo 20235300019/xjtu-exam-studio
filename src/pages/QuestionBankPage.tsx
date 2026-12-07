@@ -140,7 +140,7 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
 
   if (!activeCourseId) {
     return (
-      <div className="rounded-3xl bg-white p-8 text-center text-sm text-slate-500 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
+      <div className="rounded-3xl bg-white p-8 text-center text-sm text-slate-500 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:text-slate-400 dark:shadow-none">
         请先导入课程包或载入演示包。
       </div>
     );
@@ -152,14 +152,22 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
     <div className="space-y-4">
       {/* 顶部合并切换：分类真题库 / 自由组卷 & 模考 */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex rounded-full bg-white p-1 shadow-[0_2px_12px_rgba(15,23,42,0.04)]">
+        <div className="inline-flex rounded-full bg-white p-1 shadow-[0_2px_12px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800 dark:bg-slate-900 dark:shadow-none">
           <button
             type="button"
             onClick={() => setSubTab('bank')}
+            style={
+              subTab === 'bank'
+                ? {
+                    backgroundColor: 'var(--course-accent)',
+                    color: 'var(--course-accent-contrast)',
+                  }
+                : undefined
+            }
             className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition ${
               subTab === 'bank'
-                ? 'bg-slate-900 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
             }`}
           >
             <BookOpen className="h-3.5 w-3.5" />
@@ -168,10 +176,18 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
           <button
             type="button"
             onClick={() => setSubTab('builder')}
+            style={
+              subTab === 'builder'
+                ? {
+                    backgroundColor: 'var(--course-accent)',
+                    color: 'var(--course-accent-contrast)',
+                  }
+                : undefined
+            }
             className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition ${
               subTab === 'builder'
-                ? 'bg-slate-900 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
             }`}
           >
             <SlidersHorizontal className="h-3.5 w-3.5" />
@@ -188,7 +204,7 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
       {subTab === 'builder' ? (
         <Suspense
           fallback={
-            <div className="rounded-3xl bg-white p-8 text-center text-xs text-slate-500">
+            <div className="rounded-3xl bg-white p-8 text-center text-xs text-slate-500 dark:bg-slate-900 dark:text-slate-400">
               正在加载组卷台...
             </div>
           }
@@ -199,9 +215,9 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
         <>
           {/* 试题篮浮条 */}
           {basketList.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-3xl bg-violet-50/90 px-4 py-3 text-sm text-violet-900 shadow-[0_2px_12px_rgba(109,40,217,0.06)]">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-3xl bg-violet-50/90 px-4 py-3 text-sm text-violet-900 shadow-[0_2px_12px_rgba(109,40,217,0.06)] dark:border dark:border-violet-800/60 dark:bg-violet-950/40 dark:text-violet-200 dark:shadow-none">
               <span className="inline-flex items-center gap-2 font-semibold">
-                <ShoppingBasket className="h-4 w-4 text-violet-700" />
+                <ShoppingBasket className="h-4 w-4 text-violet-700 dark:text-violet-400" />
                 试题篮已选 {basketList.length} 题
               </span>
               <div className="flex items-center gap-2">
@@ -215,7 +231,7 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
                 <button
                   type="button"
                   onClick={() => clearCourse(activeCourseId)}
-                  className="rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-violet-700 shadow-2xs"
+                  className="rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-violet-700 shadow-2xs dark:bg-slate-900 dark:text-violet-300"
                 >
                   清空
                 </button>
@@ -225,7 +241,7 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
 
       {/* 已学进度门控提示条 */}
       {savedAllowedSet && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-200/80 bg-blue-50/85 px-4 py-2.5 text-xs text-blue-950">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-200/80 bg-blue-50/85 px-4 py-2.5 text-xs text-blue-950 dark:border-blue-800/60 dark:bg-blue-950/40 dark:text-blue-200">
           <span>
             {includeUnlearned
               ? `当前已临时放开未学章节（题库共 ${chapters.length} 章）`
@@ -237,7 +253,7 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
               setIncludeUnlearned((v) => !v);
               setChapter('all');
             }}
-            className="rounded-xl border border-blue-300 bg-white px-3 py-1 font-semibold text-blue-700 hover:bg-blue-100"
+            className="rounded-xl border border-blue-300 bg-white px-3 py-1 font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-700 dark:bg-slate-900 dark:text-blue-300 dark:hover:bg-blue-950"
           >
             {includeUnlearned ? '仅看已学章节' : '临时查看全部章节'}
           </button>
@@ -245,7 +261,7 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
       )}
 
       {/* 筛选栏 */}
-      <div className="grid grid-cols-2 gap-2.5 rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(15,23,42,0.04)] md:grid-cols-7">
+      <div className="grid grid-cols-2 gap-2.5 rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none md:grid-cols-7">
         <div className="relative col-span-2">
           <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
@@ -253,14 +269,14 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             placeholder="搜索题干 / 考点 / 出处 / ID..."
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pr-3 pl-9 text-xs focus:border-blue-500 focus:bg-white focus:outline-none"
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pr-3 pl-9 text-xs text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:bg-slate-900"
           />
         </div>
 
         <select
           value={chapter}
           onChange={(e) => setChapter(e.target.value)}
-          className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs"
+          className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
         >
           <option value="all">全部章节</option>
           {visibleChapters.map((c) => (
@@ -273,7 +289,7 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
         <select
           value={qType}
           onChange={(e) => setQType(e.target.value)}
-          className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs"
+          className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
         >
           <option value="all">全部题型</option>
           <option value="tf">判断题</option>
@@ -286,7 +302,7 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
         <select
           value={examType}
           onChange={(e) => setExamType(e.target.value)}
-          className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs"
+          className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
         >
           <option value="all">期中+期末</option>
           <option value="final">仅期末真题</option>
@@ -296,7 +312,7 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
         <select
           value={difficulty}
           onChange={(e) => setDifficulty(e.target.value)}
-          className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs"
+          className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
         >
           <option value="all">全部难度</option>
           <option value="1">1 · 基础</option>
@@ -308,7 +324,7 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
         <select
           value={mastery}
           onChange={(e) => setMastery(e.target.value)}
-          className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs"
+          className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
         >
           <option value="all">全部状态</option>
           <option value="unattempted">未作答</option>
@@ -316,11 +332,11 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
           <option value="correct">已掌握</option>
         </select>
 
-        <div className="col-span-2 flex items-center justify-between pt-1 text-xs text-slate-500 md:col-span-7">
+        <div className="col-span-2 flex items-center justify-between pt-1 text-xs text-slate-500 dark:text-slate-400 md:col-span-7">
           <span>
             匹配 <b>{filtered.length}</b> / {questions.length} 题（当前展示 {visibleList.length} 题）
           </span>
-          <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-slate-700">
+          <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-slate-700 dark:text-slate-300">
             <input
               type="checkbox"
               checked={favoriteOnly}
@@ -355,7 +371,7 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
             <button
               type="button"
               onClick={() => setVisibleLimit((v) => v + PAGE_SIZE)}
-              className="rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50"
+              className="rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
               加载更多（剩余 {filtered.length - visibleList.length} 题）
             </button>
@@ -363,7 +379,7 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
         )}
 
         {filtered.length === 0 && (
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400">
             当前筛选条件下没有匹配的题目。
           </div>
         )}
