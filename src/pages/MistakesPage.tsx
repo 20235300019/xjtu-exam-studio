@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, ChevronDown, ChevronUp, FileDown, ShieldAlert, Target, X } from 'lucide-react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { AlertCircle, ChevronDown, ChevronUp, FileDown, Focus, ShieldAlert, Target, X } from 'lucide-react';
 import { compareChapterNo, type MistakeSeverity } from '@/core';
 import { MascotSticker } from '@/components/mascot/MascotSticker';
 import { QuestionCard } from '@/components/question/QuestionCard';
@@ -9,6 +9,12 @@ import { useQuestionActions } from '@/hooks/useQuestionActions';
 import { openOfflinePrintPaper } from '@/services/pdf-exporter';
 import { db, nowIso } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
+
+const FocusDrillOverlay = lazy(() =>
+  import('@/components/question/FocusDrillOverlay').then((m) => ({
+    default: m.FocusDrillOverlay,
+  })),
+);
 
 const SEVERITY_TABS: Array<{ id: 'all' | MistakeSeverity; label: string }> = [
   { id: 'all', label: '全部错题' },
@@ -26,6 +32,7 @@ export function MistakesPage() {
   const [pitfallExpanded, setPitfallExpanded] = useState(false);
   const [selectedKp, setSelectedKp] = useState<string | null>(null);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [focusOpen, setFocusOpen] = useState(false);
 
   useEffect(() => {
     setSelectedTags([]);
@@ -46,6 +53,7 @@ export function MistakesPage() {
     latestMap,
     weakStats,
     basketSet,
+    hasOpenModal,
     handleRecordResult,
     handleToggleFavorite,
     handleToggleBasket,
@@ -193,6 +201,20 @@ export function MistakesPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {visibleMistakes.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setFocusOpen(true)}
+                style={{
+                  backgroundColor: 'var(--course-accent)',
+                  color: 'var(--course-accent-contrast)',
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold shadow-2xs transition hover:opacity-90"
+              >
+                <Focus className="h-3.5 w-3.5" />
+                进入专注刷题 ({visibleMistakes.length})
+              </button>
+            )}
             <button
               type="button"
               onClick={() => handleExportReviewHandbook('pure')}
@@ -447,6 +469,22 @@ export function MistakesPage() {
           </div>
         )}
       </div>
+
+      {focusOpen && visibleMistakes.length > 0 && (
+        <Suspense fallback={null}>
+          <FocusDrillOverlay
+            open={focusOpen}
+            title="错题专注复盘"
+            questions={visibleMistakes.map((m) => m.question)}
+            latestAttemptMap={latestMap}
+            favoriteIds={favSet}
+            hasExternalModalOpen={hasOpenModal}
+            onClose={() => setFocusOpen(false)}
+            onRecordResult={(qid, res, duration) => handleRecordResult(qid, res, null, duration)}
+            onToggleFavorite={handleToggleFavorite}
+          />
+        </Suspense>
+      )}
 
       {modals}
     </div>

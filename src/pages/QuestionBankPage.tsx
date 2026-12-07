@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { BookOpen, Search, ShoppingBasket, SlidersHorizontal } from 'lucide-react';
+import { BookOpen, Focus, Search, ShoppingBasket, SlidersHorizontal } from 'lucide-react';
 import { compareChapterNo } from '@/core';
 import { QuestionCard } from '@/components/question/QuestionCard';
 import { useCourseData } from '@/hooks/useCourseData';
@@ -9,6 +9,11 @@ import { useBasketStore } from '@/stores/useBasketStore';
 
 const PaperBuilderPage = lazy(() =>
   import('@/pages/PaperBuilderPage').then((m) => ({ default: m.PaperBuilderPage })),
+);
+const FocusDrillOverlay = lazy(() =>
+  import('@/components/question/FocusDrillOverlay').then((m) => ({
+    default: m.FocusDrillOverlay,
+  })),
 );
 
 const PAGE_SIZE = 30;
@@ -31,6 +36,7 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
   const [includeUnlearned, setIncludeUnlearned] = useState(false);
   const [keyword, setKeyword] = useState('');
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
+  const [focusOpen, setFocusOpen] = useState(false);
 
   // 切换筛选条件或学科时重置分页
   useEffect(() => {
@@ -75,6 +81,7 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
   const {
     latestMap,
     basketSet,
+    hasOpenModal,
     handleRecordResult,
     handleToggleFavorite,
     handleToggleBasket,
@@ -332,19 +339,35 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
           <option value="correct">已掌握</option>
         </select>
 
-        <div className="col-span-2 flex items-center justify-between pt-1 text-xs text-slate-500 dark:text-slate-400 md:col-span-7">
+        <div className="col-span-2 flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-slate-500 dark:text-slate-400 md:col-span-7">
           <span>
             匹配 <b>{filtered.length}</b> / {questions.length} 题（当前展示 {visibleList.length} 题）
           </span>
-          <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-slate-700 dark:text-slate-300">
-            <input
-              type="checkbox"
-              checked={favoriteOnly}
-              onChange={(e) => setFavoriteOnly(e.target.checked)}
-              className="rounded border-slate-300"
-            />
-            仅看 ⭐ 收藏好题
-          </label>
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-slate-700 dark:text-slate-300">
+              <input
+                type="checkbox"
+                checked={favoriteOnly}
+                onChange={(e) => setFavoriteOnly(e.target.checked)}
+                className="rounded border-slate-300"
+              />
+              仅看 ⭐ 收藏好题
+            </label>
+            {filtered.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setFocusOpen(true)}
+                style={{
+                  backgroundColor: 'var(--course-accent)',
+                  color: 'var(--course-accent-contrast)',
+                }}
+                className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold shadow-2xs transition hover:opacity-90"
+              >
+                <Focus className="h-3.5 w-3.5" />
+                进入专注刷题 ({filtered.length})
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -384,6 +407,22 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
           </div>
         )}
       </div>
+
+      {focusOpen && filtered.length > 0 && (
+        <Suspense fallback={null}>
+          <FocusDrillOverlay
+            open={focusOpen}
+            title="题库专注刷题"
+            questions={filtered}
+            latestAttemptMap={latestMap}
+            favoriteIds={favSet}
+            hasExternalModalOpen={hasOpenModal}
+            onClose={() => setFocusOpen(false)}
+            onRecordResult={(qid, res, duration) => handleRecordResult(qid, res, null, duration)}
+            onToggleFavorite={handleToggleFavorite}
+          />
+        </Suspense>
+      )}
 
       {modals}
         </>

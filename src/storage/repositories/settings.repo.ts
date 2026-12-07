@@ -65,6 +65,10 @@ export async function loadAppSettings(): Promise<AppSettings> {
       typeof raw.blind_hide_meta_default === 'boolean'
         ? raw.blind_hide_meta_default
         : DEFAULT_APP_SETTINGS.blind_hide_meta_default,
+    skip_careless_reason_modal:
+      typeof raw.skip_careless_reason_modal === 'boolean'
+        ? raw.skip_careless_reason_modal
+        : DEFAULT_APP_SETTINGS.skip_careless_reason_modal,
     active_course_id:
       typeof raw.active_course_id === 'string'
         ? raw.active_course_id

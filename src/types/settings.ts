@@ -15,6 +15,7 @@ export interface AppSettings {
   webdav_password: string;
   webdav_path: string;
   blind_hide_meta_default: boolean;
+  skip_careless_reason_modal: boolean;
   active_course_id: string;
   last_sync_at: string;
 }
@@ -33,6 +34,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   webdav_password: '',
   webdav_path: '/xjtu-exam-studio/sync-backup.examhub-backup',
   blind_hide_meta_default: true,
+  skip_careless_reason_modal: false,
   active_course_id: '',
   last_sync_at: '',
 };

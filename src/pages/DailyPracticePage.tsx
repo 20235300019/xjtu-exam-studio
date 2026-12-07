@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   BatteryCharging,
@@ -9,6 +9,7 @@ import {
   ChevronUp,
   EyeOff,
   FileDown,
+  Focus,
   Forward,
   Layers,
   RefreshCw,
@@ -65,6 +66,12 @@ import {
   type PlanStatus,
   type SectionTag,
 } from '@/types';
+
+const FocusDrillOverlay = lazy(() =>
+  import('@/components/question/FocusDrillOverlay').then((m) => ({
+    default: m.FocusDrillOverlay,
+  })),
+);
 
 const HERO_STATUS_META: Record<PlanStatus, { label: string; cls: string }> = {
   todo: { label: '待练习', cls: 'bg-white/15 text-white/90' },
@@ -149,6 +156,7 @@ export function DailyPracticePage() {
   const [exportScope, setExportScope] = useState<ExportScope>('handwrite_only');
   const [dismissedCheerPlanId, setDismissedCheerPlanId] = useState<string | null>(null);
   const [showExamPoolDrawer, setShowExamPoolDrawer] = useState(false);
+  const [focusOpen, setFocusOpen] = useState(false);
 
   const courseDeferredTasks = useLiveQuery(
     async () =>
@@ -248,6 +256,7 @@ export function DailyPracticePage() {
   const {
     latestMap,
     basketSet,
+    hasOpenModal,
     handleRecordResult,
     handleToggleFavorite,
     handleToggleBasket,
@@ -1293,6 +1302,18 @@ export function DailyPracticePage() {
                   >
                     未做 ({unattemptedCount})
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setFocusOpen(true)}
+                    style={{
+                      backgroundColor: 'var(--course-accent)',
+                      color: 'var(--course-accent-contrast)',
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold shadow-xs transition hover:opacity-90"
+                  >
+                    <Focus className="h-3.5 w-3.5" />
+                    进入专注刷题
+                  </button>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5" aria-label="迷你题号跳板">
@@ -1424,6 +1445,34 @@ export function DailyPracticePage() {
             </div>
           );
         })()
+      )}
+
+      {focusOpen && visibleList.length > 0 && (
+        <Suspense fallback={null}>
+          <FocusDrillOverlay
+            open={focusOpen}
+            title={activePlan.title}
+            questions={(statusFilter === 'all'
+              ? visibleList
+              : visibleList.filter((entry) => {
+                  const res = latestMap.get(entry.question.id)?.result;
+                  if (statusFilter === 'review') {
+                    return res === 'wrong' || res === 'partial' || res === 'careless';
+                  }
+                  return !res;
+                })
+            ).map((entry) => entry.question)}
+            latestAttemptMap={latestMap}
+            favoriteIds={favSet}
+            hideMeta={blindHideMeta}
+            hasExternalModalOpen={hasOpenModal}
+            onClose={() => setFocusOpen(false)}
+            onRecordResult={(qid, res, duration) =>
+              handleRecordResult(qid, res, activePlan.id, duration)
+            }
+            onToggleFavorite={handleToggleFavorite}
+          />
+        </Suspense>
       )}
 
       {modals}

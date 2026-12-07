@@ -1,15 +1,17 @@
 import { useMemo, useState } from 'react';
-import { buildLatestAttemptMap, computeWeakStats } from '@/core';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { buildLatestAttemptMap, computeWeakStats, shouldOpenReasonModal } from '@/core';
 import { ReasonCapsuleModal } from '@/components/modals/ReasonCapsuleModal';
 import { SimilarQuestionsModal } from '@/components/modals/SimilarQuestionsModal';
-import { recordAttempt, toggleFavorite } from '@/storage';
+import { loadAppSettings, recordAttempt, toggleFavorite } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
 import { useBasketStore } from '@/stores/useBasketStore';
-import type {
-  AttemptRecord,
-  AttemptResult,
-  InstalledCourseRecord,
-  QuestionRecord,
+import {
+  DEFAULT_APP_SETTINGS,
+  type AttemptRecord,
+  type AttemptResult,
+  type InstalledCourseRecord,
+  type QuestionRecord,
 } from '@/types';
 
 type ErrorResult = Exclude<AttemptResult, 'correct'>;
@@ -18,6 +20,7 @@ interface PendingReasonState {
   questionId: string;
   planId?: string | null;
   result: ErrorResult;
+  durationSeconds?: number;
 }
 
 /**
@@ -35,6 +38,7 @@ export function useQuestionActions(params: {
 
   const [pendingReason, setPendingReason] = useState<PendingReasonState | null>(null);
   const [similarBase, setSimilarBase] = useState<QuestionRecord | null>(null);
+  const appSettings = useLiveQuery(() => loadAppSettings(), [], DEFAULT_APP_SETTINGS);
 
   const courseId = course?.id ?? '';
   const latestMap = useMemo(() => buildLatestAttemptMap(attemptsDesc), [attemptsDesc]);
@@ -48,19 +52,35 @@ export function useQuestionActions(params: {
     questionId: string,
     result: AttemptResult,
     planId?: string | null,
-  ) => {
-    if (!courseId) return;
-    if (result === 'correct') {
+    durationSeconds?: number,
+  ): Promise<boolean> => {
+    if (!courseId) return false;
+    const safeDuration =
+      typeof durationSeconds === 'number' && Number.isFinite(durationSeconds) && durationSeconds >= 0
+        ? Math.round(durationSeconds)
+        : undefined;
+
+    if (
+      result === 'correct' ||
+      !shouldOpenReasonModal(result, appSettings.skip_careless_reason_modal)
+    ) {
       await recordAttempt({
         question_id: questionId,
         course_id: courseId,
         plan_id: planId ?? null,
-        result: 'correct',
+        result,
+        duration_seconds: safeDuration,
       });
-      showToast(`✓ 已掌握 ${questionId}，遗忘曲线复习间隔已拉长`, 'success');
-      return;
+      if (result === 'correct') {
+        showToast(`✓ 已掌握 ${questionId}，遗忘曲线复习间隔已拉长`, 'success');
+      } else {
+        showToast(`! 已记录粗心 ${questionId}（已跳过错因弹窗）`, 'success');
+      }
+      return true;
     }
-    setPendingReason({ questionId, planId, result });
+
+    setPendingReason({ questionId, planId, result, durationSeconds: safeDuration });
+    return false;
   };
 
   const handleToggleFavorite = async (questionId: string) => {
@@ -107,6 +127,7 @@ export function useQuestionActions(params: {
               result: target.result,
               error_tags,
               feedback,
+              duration_seconds: target.durationSeconds,
             });
             showToast(
               `已记录 ${target.questionId}${error_tags.length ? `（${error_tags.slice(0, 2).join('、')}）` : ''}`,
@@ -122,6 +143,7 @@ export function useQuestionActions(params: {
     latestMap,
     weakStats,
     basketSet,
+    hasOpenModal: Boolean(pendingReason || similarBase),
     handleRecordResult,
     handleToggleFavorite,
     handleToggleBasket,
