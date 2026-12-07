@@ -41,6 +41,10 @@ export async function loadAppSettings(): Promise<AppSettings> {
       typeof raw.materials_proxy_url === 'string'
         ? raw.materials_proxy_url
         : DEFAULT_APP_SETTINGS.materials_proxy_url,
+    catalog_url:
+      typeof raw.catalog_url === 'string'
+        ? raw.catalog_url
+        : DEFAULT_APP_SETTINGS.catalog_url,
     webdav_url:
       typeof raw.webdav_url === 'string' ? raw.webdav_url : DEFAULT_APP_SETTINGS.webdav_url,
     webdav_username:

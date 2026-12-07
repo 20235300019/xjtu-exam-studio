@@ -290,20 +290,31 @@ export function OverviewPage() {
             <button
               type="button"
               onClick={() => setActiveView('library')}
-              className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-blue-700"
+              className="inline-flex min-h-10 touch-manipulation items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-blue-700"
             >
               <PackagePlus className="h-4 w-4" />
-              导入 .examhub 课程包
+              前往选课中心 / 导入课程包
             </button>
             <button
               type="button"
               onClick={handleLoadDemo}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+              className="inline-flex min-h-10 touch-manipulation items-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
             >
               <Sparkles className="h-4 w-4 text-amber-500" />
               先试玩 5 题离线演示包
             </button>
           </div>
+          <p className="mt-3 text-xs text-slate-500">
+            已托管在线 <code className="rounded bg-slate-100 px-1 py-0.5 font-mono">catalog.json</code>？进入「
+            <button
+              type="button"
+              onClick={() => setActiveView('library')}
+              className="font-semibold text-blue-600 underline-offset-2 hover:underline"
+            >
+              选课中心
+            </button>
+            」即可按学科批量勾选安装。
+          </p>
         </div>
       </div>
     );

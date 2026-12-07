@@ -7,6 +7,7 @@ export interface AppSettings {
   ai_shortcut_name: string;
   ai_native_uri: string;
   materials_proxy_url: string;
+  catalog_url: string;
   webdav_url: string;
   webdav_username: string;
   webdav_password: string;
@@ -23,6 +24,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   ai_shortcut_name: '',
   ai_native_uri: '',
   materials_proxy_url: '',
+  catalog_url: '',
   webdav_url: 'https://dav.jianguoyun.com/dav/',
   webdav_username: '',
   webdav_password: '',

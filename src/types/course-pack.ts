@@ -50,6 +50,16 @@ export const CourseMetaSchema = z.object({
 });
 export type CourseMeta = z.infer<typeof CourseMetaSchema>;
 
+/** 课程包统计信息 */
+export const CoursePackStatsSchema = z.object({
+  chapters: z.number().int().nonnegative().optional(),
+  questions: z.number().int().nonnegative().optional(),
+  knowledge_cards: z.number().int().nonnegative().optional(),
+  plans: z.number().int().nonnegative().optional(),
+  daily_guides: z.number().int().nonnegative().optional(),
+});
+export type CoursePackStats = z.infer<typeof CoursePackStatsSchema>;
+
 /** .examhub 课程包清单 manifest.json */
 export const CoursePackManifestSchema = z.object({
   schema_version: z.string().default('1.0'),
@@ -61,15 +71,7 @@ export const CoursePackManifestSchema = z.object({
   description: z.string().optional().default(''),
   source_url: z.string().optional(),
   course: CourseMetaSchema,
-  stats: z
-    .object({
-      chapters: z.number().int().nonnegative().optional(),
-      questions: z.number().int().nonnegative().optional(),
-      knowledge_cards: z.number().int().nonnegative().optional(),
-      plans: z.number().int().nonnegative().optional(),
-      daily_guides: z.number().int().nonnegative().optional(),
-    })
-    .optional(),
+  stats: CoursePackStatsSchema.optional(),
 });
 export type CoursePackManifest = z.infer<typeof CoursePackManifestSchema>;
 
@@ -212,3 +214,54 @@ export interface InstalledCourseRecord extends CourseMeta {
   installed_at: string;
   updated_at: string;
 }
+
+/** 在线选课中心目录分类统计（兼容 catalog.json v1.0 / v1.1） */
+export const CatalogCategorySchema = z.object({
+  name: z.string().min(1),
+  pack_count: z.number().int().nonnegative().optional(),
+  total_questions: z.number().int().nonnegative().optional(),
+  total_chapters: z.number().int().nonnegative().optional(),
+  total_knowledge_cards: z.number().int().nonnegative().optional(),
+});
+export type CatalogCategory = z.infer<typeof CatalogCategorySchema>;
+
+/** 在线选课中心单门课程包索引条目 */
+export const CatalogPackEntrySchema = z.object({
+  pack_id: z.string().min(1),
+  version: z.string().min(1),
+  filename: z.string().min(1),
+  download_url: z.string().optional(),
+  url: z.string().optional(),
+  category: z
+    .string()
+    .nullish()
+    .transform((v) => (v && v.trim() ? v.trim() : '其他课程')),
+  origin: z.string().optional(),
+  size_bytes: z.number().int().nonnegative().optional().default(0),
+  sha256: z.string().optional(),
+  exported_at: z.string().optional(),
+  author: z.string().optional().default('Community'),
+  description: z.string().optional().default(''),
+  course: CourseMetaSchema,
+  stats: CoursePackStatsSchema.optional(),
+  schema_valid: z.boolean().optional(),
+});
+export type CatalogPackEntry = z.infer<typeof CatalogPackEntrySchema>;
+
+/** 在线选课中心 catalog.json 索引结构（兼容 schema_version 1.0 与 1.1） */
+export const CourseCatalogSchema = z.object({
+  schema_version: z.string().default('1.0'),
+  generated_at: z.string().optional(),
+  total_packs: z.number().int().nonnegative().optional(),
+  categories: z
+    .array(
+      z.union([
+        CatalogCategorySchema,
+        z.string().transform((name) => ({ name })),
+      ]),
+    )
+    .optional()
+    .default([]),
+  packs: z.array(CatalogPackEntrySchema).default([]),
+});
+export type CourseCatalog = z.infer<typeof CourseCatalogSchema>;

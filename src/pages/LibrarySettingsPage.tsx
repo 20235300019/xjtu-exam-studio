@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { sortChaptersByOrder } from '@/core';
 import { ChapterOrderCalibrator } from '@/components/settings/ChapterOrderCalibrator';
+import { CourseCatalogCenter } from '@/components/settings/CourseCatalogCenter';
 import {
   AI_NATIVE_PRESETS,
   AI_WEB_PRESETS,
@@ -320,6 +321,23 @@ export function LibrarySettingsPage() {
           离线优先 · 课程包分离 · AI 划词批改 · 多端 WebDAV 同步
         </p>
       </section>
+
+      {/* 0.5 选课中心（在线课程包索引与批量安装/升级） */}
+      <CourseCatalogCenter
+        catalogUrl={settings.catalog_url}
+        proxyUrl={settings.materials_proxy_url}
+        installedCourses={courses}
+        onSaveCatalogUrl={async (nextUrl) => {
+          const saved = await saveAppSettings({ catalog_url: nextUrl });
+          setSettings(saved);
+        }}
+        onBatchInstalled={(firstCourseId) => {
+          if (firstCourseId && !activeCourseId) {
+            setActiveCourseId(firstCourseId);
+          }
+        }}
+        showToast={showToast}
+      />
 
       {/* 1. 课程包管理（本地多选 + URL 订阅） */}
       <section className="rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
