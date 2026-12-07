@@ -17,9 +17,6 @@ import {
 import {
   computeCoursePressureStats,
   filterQuestionsByLearnedChapters,
-  isCustomChapterOrderActive,
-  resolveAllowedChapterSet,
-  sortChaptersByOrder,
 } from '@/core';
 import { MascotSticker } from '@/components/mascot/MascotSticker';
 import { getCourseMascot } from '@/components/mascot/mascot-config';
@@ -33,21 +30,19 @@ import {
   getWeekStartDate,
   isSameDay,
 } from '@/components/ui/WeekRangeInput';
+import { useCourseData } from '@/hooks/useCourseData';
 import { useQuestionActions } from '@/hooks/useQuestionActions';
 import { DEMO_COURSE_PACK } from '@/services/demo-pack';
 import {
   db,
-  getCourseStudyPrefs,
   getLocalDateString,
   installCoursePack,
   loadScheduleProfile,
-  loadV2Preferences,
   updateCourseStudyPrefs,
   updatePlanStatus,
 } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
 import {
-  DEFAULT_V2_USER_PREFERENCES,
   type InstalledCourseRecord,
   type ScheduleDaySchema,
   type ScheduleProfile,
@@ -180,33 +175,19 @@ export function OverviewPage() {
   const activeCourse = courses.find((c) => c.id === activeCourseId) ?? courses[0] ?? null;
   const cid = activeCourse?.id ?? '';
 
-  const chapters = useLiveQuery(
-    () => (cid ? db.chapters.where('course_id').equals(cid).sortBy('chapter_no') : []),
-    [cid],
-    [],
-  );
-  const questions = useLiveQuery(
-    () => (cid ? db.questions.where('course_id').equals(cid).toArray() : []),
-    [cid],
-    [],
-  );
-  const attemptsDesc = useLiveQuery(
-    async () => {
-      if (!cid) return [];
-      const list = await db.attempts.where('course_id').equals(cid).toArray();
-      return list.sort((a, b) => b.created_at.localeCompare(a.created_at));
-    },
-    [cid],
-    [],
-  );
-  const favorites = useLiveQuery(
-    async () =>
-      cid
-        ? (await db.favorites.where('course_id').equals(cid).toArray()).filter((f) => !f.deleted_at)
-        : [],
-    [cid],
-    [],
-  );
+  const {
+    chapters,
+    orderedChapters,
+    hasCustomOrder,
+    questions,
+    attemptsDesc,
+    favorites,
+    favSet,
+    coursePrefs,
+    allowedChapterSet,
+    stats,
+  } = useCourseData(cid, { courseOverride: activeCourse });
+
   const dueReviews = useLiveQuery(
     async () => {
       if (!cid) return [];
@@ -232,23 +213,6 @@ export function OverviewPage() {
     [],
   );
   const scheduleProfile = useLiveQuery(() => loadScheduleProfile(), [], null);
-  const v2Preferences = useLiveQuery(
-    () => loadV2Preferences(),
-    [],
-    DEFAULT_V2_USER_PREFERENCES,
-  );
-  const coursePrefs = getCourseStudyPrefs(v2Preferences, cid);
-  const allowedChapterSet = resolveAllowedChapterSet(coursePrefs);
-  const orderedChapters = useMemo(
-    () => sortChaptersByOrder(chapters, coursePrefs.chapter_order),
-    [chapters, coursePrefs.chapter_order],
-  );
-  const hasCustomOrder = useMemo(
-    () => isCustomChapterOrderActive(chapters, coursePrefs.chapter_order),
-    [chapters, coursePrefs.chapter_order],
-  );
-
-  const favSet = useMemo(() => new Set(favorites.map((f) => f.question_id)), [favorites]);
   const courseMap = useMemo(() => new Map(courses.map((c) => [c.id, c])), [courses]);
   const {
     latestMap,
@@ -320,27 +284,9 @@ export function OverviewPage() {
     );
   }
 
-  let doneCount = 0;
-  let masteredCount = 0;
-  let mistakeCount = 0;
-  let finalTotal = 0;
-  let finalDone = 0;
-
-  for (const q of questions) {
-    const att = latestMap.get(q.id);
-    if (q.exam_type === 'final') {
-      finalTotal++;
-      if (att) finalDone++;
-    }
-    if (att) {
-      doneCount++;
-      if (att.result === 'correct') masteredCount++;
-      else mistakeCount++;
-    }
-  }
+  const { doneCount, masteredCount, mistakeCount, finalTotal, finalDone, coveragePct } = stats;
 
   const effectiveQuestions = filterQuestionsByLearnedChapters(questions, allowedChapterSet);
-  const coveragePct = questions.length > 0 ? Math.round((doneCount / questions.length) * 100) : 0;
   const coursePlans = allPlans.filter((p) => p.course_id === cid);
   const pressure = computeCoursePressureStats({
     course: activeCourse,

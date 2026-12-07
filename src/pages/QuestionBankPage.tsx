@@ -1,14 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useLiveQuery } from 'dexie-react-hooks';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { BookOpen, Search, ShoppingBasket, SlidersHorizontal } from 'lucide-react';
-import { compareChapterNo, resolveAllowedChapterSet, sortChaptersByOrder } from '@/core';
+import { compareChapterNo } from '@/core';
 import { QuestionCard } from '@/components/question/QuestionCard';
+import { useCourseData } from '@/hooks/useCourseData';
 import { useQuestionActions } from '@/hooks/useQuestionActions';
-import { PaperBuilderPage } from '@/pages/PaperBuilderPage';
-import { db, getCourseStudyPrefs, loadV2Preferences } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
 import { useBasketStore } from '@/stores/useBasketStore';
-import { DEFAULT_V2_USER_PREFERENCES } from '@/types';
+
+const PaperBuilderPage = lazy(() =>
+  import('@/pages/PaperBuilderPage').then((m) => ({ default: m.PaperBuilderPage })),
+);
 
 const PAGE_SIZE = 30;
 
@@ -50,54 +51,19 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
     setIncludeUnlearned(false);
   }, [activeCourseId]);
 
-  const course = useLiveQuery(
-    () => (activeCourseId ? db.courses.get(activeCourseId) : undefined),
-    [activeCourseId],
-  );
-  const chapters = useLiveQuery(
-    () => (activeCourseId ? db.chapters.where('course_id').equals(activeCourseId).sortBy('chapter_no') : []),
-    [activeCourseId],
-    [],
-  );
-  const questions = useLiveQuery(
-    () => (activeCourseId ? db.questions.where('course_id').equals(activeCourseId).toArray() : []),
-    [activeCourseId],
-    [],
-  );
-  const attemptsDesc = useLiveQuery(
-    async () => {
-      if (!activeCourseId) return [];
-      const list = await db.attempts.where('course_id').equals(activeCourseId).toArray();
-      return list.sort((a, b) => b.created_at.localeCompare(a.created_at));
-    },
-    [activeCourseId],
-    [],
-  );
-  const favorites = useLiveQuery(
-    async () =>
-      activeCourseId
-        ? (await db.favorites.where('course_id').equals(activeCourseId).toArray()).filter(
-            (f) => !f.deleted_at,
-          )
-        : [],
-    [activeCourseId],
-    [],
-  );
+  const {
+    course,
+    chapters,
+    orderedChapters,
+    questions,
+    attemptsDesc,
+    favSet,
+    coursePrefs,
+    allowedChapterSet: savedAllowedSet,
+  } = useCourseData(activeCourseId);
 
-  const favSet = useMemo(() => new Set(favorites.map((f) => f.question_id)), [favorites]);
   const basketList = byCourse[activeCourseId] ?? [];
-  const v2Preferences = useLiveQuery(
-    () => loadV2Preferences(),
-    [],
-    DEFAULT_V2_USER_PREFERENCES,
-  );
-  const coursePrefs = getCourseStudyPrefs(v2Preferences, activeCourseId);
-  const savedAllowedSet = resolveAllowedChapterSet(coursePrefs);
   const activeAllowedSet = includeUnlearned ? null : savedAllowedSet;
-  const orderedChapters = useMemo(
-    () => sortChaptersByOrder(chapters, coursePrefs.chapter_order),
-    [chapters, coursePrefs.chapter_order],
-  );
   const visibleChapters = useMemo(
     () =>
       activeAllowedSet
@@ -220,7 +186,15 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
       </div>
 
       {subTab === 'builder' ? (
-        <PaperBuilderPage />
+        <Suspense
+          fallback={
+            <div className="rounded-3xl bg-white p-8 text-center text-xs text-slate-500">
+              正在加载组卷台...
+            </div>
+          }
+        >
+          <PaperBuilderPage />
+        </Suspense>
       ) : (
         <>
           {/* 试题篮浮条 */}
@@ -365,6 +339,7 @@ export function QuestionBankPage({ initialTab = 'bank' }: { initialTab?: 'bank' 
             key={q.id}
             question={q}
             indexNo={idx + 1}
+            lazyMath
             latestAttempt={latestMap.get(q.id)}
             isFavorite={favSet.has(q.id)}
             inBasket={basketSet.has(q.id)}

@@ -1,15 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useLiveQuery } from 'dexie-react-hooks';
 import { AlertCircle, ChevronDown, ChevronUp, FileDown, ShieldAlert, Target, X } from 'lucide-react';
-import { compareChapterNo, computeMistakeSeverity, type MistakeSeverity } from '@/core';
+import { compareChapterNo, type MistakeSeverity } from '@/core';
 import { MascotSticker } from '@/components/mascot/MascotSticker';
 import { QuestionCard } from '@/components/question/QuestionCard';
 import { TagPicker } from '@/components/ui/TagPicker';
+import { useCourseData } from '@/hooks/useCourseData';
 import { useQuestionActions } from '@/hooks/useQuestionActions';
 import { openOfflinePrintPaper } from '@/services/pdf-exporter';
-import { db, getCourseStudyPrefs, loadV2Preferences, nowIso } from '@/storage';
+import { db, nowIso } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
-import { DEFAULT_V2_USER_PREFERENCES, type AttemptRecord } from '@/types';
 
 const SEVERITY_TABS: Array<{ id: 'all' | MistakeSeverity; label: string }> = [
   { id: 'all', label: '全部错题' },
@@ -33,47 +32,15 @@ export function MistakesPage() {
     setSelectedKp(null);
   }, [activeCourseId]);
 
-  const course = useLiveQuery(
-    () => (activeCourseId ? db.courses.get(activeCourseId) : undefined),
-    [activeCourseId],
-  );
-  const chapters = useLiveQuery(
-    () => (activeCourseId ? db.chapters.where('course_id').equals(activeCourseId).sortBy('chapter_no') : []),
-    [activeCourseId],
-    [],
-  );
-  const questions = useLiveQuery(
-    () => (activeCourseId ? db.questions.where('course_id').equals(activeCourseId).toArray() : []),
-    [activeCourseId],
-    [],
-  );
-  const attemptsDesc = useLiveQuery(
-    async () => {
-      if (!activeCourseId) return [];
-      const list = await db.attempts.where('course_id').equals(activeCourseId).toArray();
-      return list.sort((a, b) => b.created_at.localeCompare(a.created_at));
-    },
-    [activeCourseId],
-    [],
-  );
-  const favorites = useLiveQuery(
-    async () =>
-      activeCourseId
-        ? (await db.favorites.where('course_id').equals(activeCourseId).toArray()).filter(
-            (f) => !f.deleted_at,
-          )
-        : [],
-    [activeCourseId],
-    [],
-  );
-
-  const favSet = useMemo(() => new Set(favorites.map((f) => f.question_id)), [favorites]);
-  const v2Preferences = useLiveQuery(
-    () => loadV2Preferences(),
-    [],
-    DEFAULT_V2_USER_PREFERENCES,
-  );
-  const coursePrefs = getCourseStudyPrefs(v2Preferences, activeCourseId);
+  const {
+    course,
+    chapters,
+    questions,
+    attemptsDesc,
+    favSet,
+    coursePrefs,
+    mistakes: allMistakes,
+  } = useCourseData(activeCourseId, { includeMistakes: true });
 
   const {
     latestMap,
@@ -85,31 +52,6 @@ export function MistakesPage() {
     openSimilar,
     modals,
   } = useQuestionActions({ course, questions, attemptsDesc, favoriteIds: favSet });
-
-  const allMistakes = useMemo(() => {
-    const qMap = new Map(questions.map((q) => [q.id, q]));
-    const historyMap = new Map<string, AttemptRecord[]>();
-
-    for (const att of attemptsDesc) {
-      const list = historyMap.get(att.question_id) ?? [];
-      list.push(att);
-      historyMap.set(att.question_id, list);
-    }
-
-    return [...historyMap.entries()]
-      .filter(([, hist]) => hist.some((h) => h.result !== 'correct'))
-      .map(([qid, hist]) => {
-        const q = qMap.get(qid);
-        if (!q) return null;
-        const severity = computeMistakeSeverity(hist);
-        return { question: q, history: hist, severity };
-      })
-      .filter((x): x is NonNullable<typeof x> => Boolean(x))
-      .sort((a, b) => {
-        if (b.severity.weight !== a.severity.weight) return b.severity.weight - a.severity.weight;
-        return b.history.length - a.history.length;
-      });
-  }, [questions, attemptsDesc]);
 
   const { filterTagOptions, chapterLabelToNo } = useMemo(() => {
     const chTitleMap = new Map(chapters.map((c) => [c.chapter_no, c.title]));
@@ -469,6 +411,7 @@ export function MistakesPage() {
             <QuestionCard
               question={question}
               indexNo={idx + 1}
+              lazyMath
               latestAttempt={latestMap.get(question.id)}
               isFavorite={favSet.has(question.id)}
               inBasket={basketSet.has(question.id)}

@@ -56,6 +56,8 @@ interface QuestionCardProps {
   /** 模拟考场闭卷模式：交卷前隐藏答案解析与打卡，仅记录考生选中选项 */
   examLocked?: boolean;
   defaultShowSolution?: boolean;
+  /** 长列表模式下开启公式按可视区域懒渲染 */
+  lazyMath?: boolean;
   onRecordResult: (result: AttemptResult) => void;
   onToggleFavorite: () => void;
   onToggleBasket?: () => void;
@@ -73,6 +75,7 @@ export function QuestionCard({
   hideSimilarBtn = false,
   examLocked = false,
   defaultShowSolution = false,
+  lazyMath = false,
   onRecordResult,
   onToggleFavorite,
   onToggleBasket,
@@ -253,7 +256,7 @@ export function QuestionCard({
       </div>
 
       {/* 题干 */}
-      <RichText text={question.stem} className="text-[15px] text-slate-900" />
+      <RichText text={question.stem} lazy={lazyMath} className="text-[15px] text-slate-900" />
 
       {/* 选项（互动点选） */}
       {hasOptions && (
@@ -280,7 +283,7 @@ export function QuestionCard({
                 onClick={() => handleOptionClick(opt)}
                 className={`rounded-lg border px-3 py-2 text-left text-sm transition ${optStyle}`}
               >
-                <RichText text={opt} />
+                <RichText text={opt} lazy={lazyMath} />
               </button>
             );
           })}

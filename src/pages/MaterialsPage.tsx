@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   ChevronRight,
@@ -17,7 +17,9 @@ import {
   X,
 } from 'lucide-react';
 import { MascotSticker } from '@/components/mascot/MascotSticker';
-import { KnowledgeHubPage } from '@/pages/KnowledgeHubPage';
+const KnowledgeHubPage = lazy(() =>
+  import('@/pages/KnowledgeHubPage').then((m) => ({ default: m.KnowledgeHubPage })),
+);
 import {
   browseMaterials,
   downloadMaterialAsBlob,
@@ -304,7 +306,15 @@ export function MaterialsPage({
 
       {section === 'knowledge' ? (
         <div className="relative z-10">
-          <KnowledgeHubPage />
+          <Suspense
+            fallback={
+              <div className="rounded-3xl bg-white p-8 text-center text-xs text-slate-500">
+                正在加载速查卡与 AI 笔记...
+              </div>
+            }
+          >
+            <KnowledgeHubPage />
+          </Suspense>
         </div>
       ) : (
         <div className="relative z-10 space-y-4">

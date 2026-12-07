@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { AppShell } from '@/components/layout/AppShell';
 import { ErrorBoundary } from '@/components/layout/ErrorBoundary';
@@ -6,14 +6,35 @@ import { PwaUpdatePrompt } from '@/components/layout/PwaUpdatePrompt';
 import { AskAiModal } from '@/components/modals/AskAiModal';
 import { SelectionPopover } from '@/components/modals/SelectionPopover';
 import { PrintPaperOverlay } from '@/components/print/PrintPaperOverlay';
-import { OverviewPage } from '@/pages/OverviewPage';
-import { DailyPracticePage } from '@/pages/DailyPracticePage';
-import { QuestionBankPage } from '@/pages/QuestionBankPage';
-import { MistakesPage } from '@/pages/MistakesPage';
-import { MaterialsPage } from '@/pages/MaterialsPage';
-import { LibrarySettingsPage } from '@/pages/LibrarySettingsPage';
 import { db, requestPersistentStorage } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
+
+const OverviewPage = lazy(() =>
+  import('@/pages/OverviewPage').then((m) => ({ default: m.OverviewPage })),
+);
+const DailyPracticePage = lazy(() =>
+  import('@/pages/DailyPracticePage').then((m) => ({ default: m.DailyPracticePage })),
+);
+const QuestionBankPage = lazy(() =>
+  import('@/pages/QuestionBankPage').then((m) => ({ default: m.QuestionBankPage })),
+);
+const MistakesPage = lazy(() =>
+  import('@/pages/MistakesPage').then((m) => ({ default: m.MistakesPage })),
+);
+const MaterialsPage = lazy(() =>
+  import('@/pages/MaterialsPage').then((m) => ({ default: m.MaterialsPage })),
+);
+const LibrarySettingsPage = lazy(() =>
+  import('@/pages/LibrarySettingsPage').then((m) => ({ default: m.LibrarySettingsPage })),
+);
+
+function PageLoadingFallback() {
+  return (
+    <div className="flex min-h-48 items-center justify-center rounded-3xl bg-white/70 p-8 text-xs font-medium text-slate-500 shadow-[0_2px_14px_rgba(15,23,42,0.03)]">
+      正在加载页面模块...
+    </div>
+  );
+}
 
 export function App() {
   const {
@@ -72,7 +93,9 @@ export function App() {
     <>
       <div className="print:hidden">
         <AppShell courses={courses}>
-          <ErrorBoundary>{renderPage()}</ErrorBoundary>
+          <ErrorBoundary>
+            <Suspense fallback={<PageLoadingFallback />}>{renderPage()}</Suspense>
+          </ErrorBoundary>
 
           {/* 全局划词「✨ 问 AI」浮动快捷条 */}
           <SelectionPopover

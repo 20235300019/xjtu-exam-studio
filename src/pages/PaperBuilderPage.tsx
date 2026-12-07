@@ -13,23 +13,19 @@ import {
 import {
   compareChapterNo,
   generateCustomPaper,
-  resolveAllowedChapterSet,
-  sortChaptersByOrder,
 } from '@/core';
 import { QuestionCard } from '@/components/question/QuestionCard';
+import { useCourseData } from '@/hooks/useCourseData';
 import { useQuestionActions } from '@/hooks/useQuestionActions';
 import { downloadStandaloneHtmlPaper, openOfflinePrintPaper } from '@/services/pdf-exporter';
 import {
   createUuid,
   db,
-  getCourseStudyPrefs,
-  loadV2Preferences,
   nowIso,
 } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
 import { useBasketStore } from '@/stores/useBasketStore';
 import {
-  DEFAULT_V2_USER_PREFERENCES,
   type CustomPaperRecord,
   type QuestionRecord,
   type QuestionType,
@@ -88,39 +84,17 @@ export function PaperBuilderPage() {
     return () => clearInterval(timer);
   }, [examRunning]);
 
-  const course = useLiveQuery(
-    () => (activeCourseId ? db.courses.get(activeCourseId) : undefined),
-    [activeCourseId],
-  );
-  const chapters = useLiveQuery(
-    () => (activeCourseId ? db.chapters.where('course_id').equals(activeCourseId).sortBy('chapter_no') : []),
-    [activeCourseId],
-    [],
-  );
-  const questions = useLiveQuery(
-    () => (activeCourseId ? db.questions.where('course_id').equals(activeCourseId).toArray() : []),
-    [activeCourseId],
-    [],
-  );
-  const attemptsDesc = useLiveQuery(
-    async () => {
-      if (!activeCourseId) return [];
-      const list = await db.attempts.where('course_id').equals(activeCourseId).toArray();
-      return list.sort((a, b) => b.created_at.localeCompare(a.created_at));
-    },
-    [activeCourseId],
-    [],
-  );
-  const favorites = useLiveQuery(
-    async () =>
-      activeCourseId
-        ? (await db.favorites.where('course_id').equals(activeCourseId).toArray()).filter(
-            (f) => !f.deleted_at,
-          )
-        : [],
-    [activeCourseId],
-    [],
-  );
+  const {
+    course,
+    chapters,
+    orderedChapters,
+    questions,
+    attemptsDesc,
+    favSet,
+    coursePrefs,
+    allowedChapterSet: savedAllowedSet,
+  } = useCourseData(activeCourseId);
+
   const savedPapers = useLiveQuery(
     async () => {
       if (!activeCourseId) return [];
@@ -133,20 +107,8 @@ export function PaperBuilderPage() {
     [],
   );
 
-  const favSet = useMemo(() => new Set(favorites.map((f) => f.question_id)), [favorites]);
   const basketIds = byCourse[activeCourseId] ?? [];
-  const v2Preferences = useLiveQuery(
-    () => loadV2Preferences(),
-    [],
-    DEFAULT_V2_USER_PREFERENCES,
-  );
-  const coursePrefs = getCourseStudyPrefs(v2Preferences, activeCourseId);
-  const savedAllowedSet = resolveAllowedChapterSet(coursePrefs);
   const activeAllowedSet = ignoreGate ? null : savedAllowedSet;
-  const orderedChapters = useMemo(
-    () => sortChaptersByOrder(chapters, coursePrefs.chapter_order),
-    [chapters, coursePrefs.chapter_order],
-  );
 
   const {
     latestMap,
