@@ -39,6 +39,7 @@ import {
   importCoursePackFromFile,
   importCoursePackFromUrl,
 } from '@/services/pack-io';
+import { downloadBlobFile } from '@/services/pdf-exporter';
 import { syncWithWebDav } from '@/services/webdav-sync';
 import {
   db,
@@ -203,12 +204,7 @@ export function LibrarySettingsPage() {
   const handleBackupExport = async () => {
     try {
       const { filename, blob } = await exportPersonalBackupToBlob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      a.click();
-      URL.revokeObjectURL(url);
+      downloadBlobFile(blob, filename);
       showToast(`已导出个人进度备份：${filename}`, 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : '导出备份失败', 'error');
@@ -218,12 +214,7 @@ export function LibrarySettingsPage() {
   const handleExportPack = async (courseId: string) => {
     try {
       const { filename, blob } = await exportCoursePackToBlob(courseId);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      a.click();
-      URL.revokeObjectURL(url);
+      downloadBlobFile(blob, filename);
       showToast(`已导出课程包：${filename}`, 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : '导出失败', 'error');

@@ -17,6 +17,7 @@ import {
 import { AiKnowledgeDraftPanel } from '@/components/knowledge/AiKnowledgeDraftPanel';
 import { KnowledgeNoteEditor } from '@/components/knowledge/KnowledgeNoteEditor';
 import { RichText } from '@/components/math/RichText';
+import { downloadBlobFile } from '@/services/pdf-exporter';
 import {
   aggregateCourseKnowledgeSections,
   buildCardNoteId,
@@ -298,12 +299,7 @@ export function KnowledgeHubPage() {
     });
     const filename = buildCourseMarkdownFileName(courseName);
     const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadBlobFile(blob, filename);
     setShowExportMenu(false);
     showToast(
       `已导出${includeOriginalCards ? '全部知识点（个人笔记优先）' : '个人重构笔记'}：${filename}`,

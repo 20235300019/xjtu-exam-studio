@@ -203,7 +203,7 @@ export function AskAiModal({
       <div
         role="dialog"
         aria-modal="true"
-        className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+        className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
       >
         {/* 弹窗头部 */}
         <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">

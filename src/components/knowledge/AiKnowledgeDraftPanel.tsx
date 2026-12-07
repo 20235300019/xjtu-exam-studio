@@ -376,8 +376,8 @@ export function AiKnowledgeDraftPanel({
 
       {/* 步骤 1：选择目标章节、小节与限题数量 */}
       <div className="space-y-3 rounded-2xl border border-slate-200/80 bg-white p-4">
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
-          <div className="md:col-span-4">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-12">
+          <div className="lg:col-span-4">
             <label className="mb-1 block text-[11px] font-semibold text-slate-600">
               1. 选择目标章节
             </label>
@@ -402,7 +402,7 @@ export function AiKnowledgeDraftPanel({
             </select>
           </div>
 
-          <div className="md:col-span-4">
+          <div className="lg:col-span-4">
             <label className="mb-1 block text-[11px] font-semibold text-slate-600">
               2. 选择小节 / 知识点
             </label>
@@ -423,21 +423,21 @@ export function AiKnowledgeDraftPanel({
             </select>
           </div>
 
-          <div className="md:col-span-4">
+          <div className="md:col-span-2 lg:col-span-4">
             <div className="mb-1 flex items-center justify-between text-[11px] font-semibold text-slate-600">
               <span>3. 提取真题上限</span>
               <span className="font-mono text-indigo-700">最多 {maxCount} 题</span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <input
                 type="range"
                 min={1}
                 max={15}
                 value={maxCount}
                 onChange={(e) => setMaxCount(Number(e.target.value))}
-                className="h-2 flex-1 cursor-pointer accent-indigo-600"
+                className="h-2 min-w-28 flex-1 cursor-pointer accent-indigo-600"
               />
-              <div className="flex items-center gap-1">
+              <div className="flex shrink-0 items-center gap-1">
                 {QUICK_COUNTS.map((cnt) => (
                   <button
                     key={cnt}
@@ -520,7 +520,7 @@ export function AiKnowledgeDraftPanel({
             value={extraInstruction}
             onChange={(e) => setExtraInstruction(e.target.value)}
             placeholder="可选补充要求（如：重点总结判别条件、压缩成一页考前速记版、对比容易混淆的定理）..."
-            className="min-w-56 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs focus:border-blue-500 focus:bg-white focus:outline-none"
+            className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs focus:border-blue-500 focus:bg-white focus:outline-none sm:min-w-56"
           />
           <CopyButton
             text={draftPrompt}
@@ -644,8 +644,8 @@ export function AiKnowledgeDraftPanel({
         )}
 
         {/* 保存目标与策略 */}
-        <div className="grid grid-cols-1 gap-3 border-t border-slate-100 pt-3 md:grid-cols-12 md:items-end">
-          <div className="md:col-span-5">
+        <div className="grid grid-cols-1 gap-3 border-t border-slate-100 pt-3 lg:grid-cols-12 lg:items-end">
+          <div className="lg:col-span-5">
             <label className="mb-1 block text-[11px] font-semibold text-slate-600">
               保存笔记标题
             </label>
@@ -657,7 +657,7 @@ export function AiKnowledgeDraftPanel({
             />
           </div>
 
-          <div className="md:col-span-4">
+          <div className="lg:col-span-4">
             {matchedExistingNote ? (
               <div className="space-y-1">
                 <div className="text-[11px] font-semibold text-slate-600">
@@ -704,12 +704,12 @@ export function AiKnowledgeDraftPanel({
             )}
           </div>
 
-          <div className="flex justify-end md:col-span-3">
+          <div className="flex justify-end lg:col-span-3">
             <button
               type="button"
               disabled={!cleanedDraft || saving}
               onClick={() => void handleSaveDraft()}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50 md:w-auto"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50 lg:w-auto"
             >
               <CheckCircle2 className="h-3.5 w-3.5" />
               {saving ? '保存中...' : '保存为个人知识点笔记'}

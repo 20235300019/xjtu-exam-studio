@@ -44,7 +44,7 @@ export function SimilarQuestionsModal({
       <div
         role="dialog"
         aria-modal="true"
-        className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 shadow-2xl"
+        className="flex max-h-[88dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 shadow-2xl"
       >
         <div className="flex items-start justify-between gap-3 border-b border-slate-200 bg-white px-5 py-4">
           <div>

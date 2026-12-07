@@ -98,9 +98,9 @@ export function ReasonCapsuleModal({
       <div
         role="dialog"
         aria-modal="true"
-        className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"
+        className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"
       >
-        <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
           <div>
             <h3 className={`text-sm font-bold ${meta.badgeCls}`}>{meta.title}</h3>
             <p className="mt-1 text-xs leading-relaxed text-slate-500">
@@ -117,7 +117,7 @@ export function ReasonCapsuleModal({
           </button>
         </div>
 
-        <div className="space-y-4 px-5 py-4">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
           <div>
             <div className="mb-2 text-xs font-semibold text-slate-700">
               点选 1 个或多个具体原因（下次自动置顶你的高频错因）：
@@ -168,7 +168,7 @@ export function ReasonCapsuleModal({
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/70 px-5 py-3">
+        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/70 px-5 py-3">
           <button
             type="button"
             onClick={() => handleConfirm(true)}

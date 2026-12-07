@@ -68,7 +68,7 @@ export function AppShell({ courses, children }: AppShellProps) {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#F4F6F8]">
+    <div className="flex min-h-[100dvh] flex-col bg-[#F4F6F8]">
       {/* 顶部栏（极简减法 + 紧凑分段胶囊 + 修复 iPad 竖屏右侧按钮裁切） */}
       <header className="no-print sticky top-0 z-30 flex items-center justify-between gap-2 bg-white/85 px-4 py-2.5 backdrop-blur-xl shadow-[0_1px_12px_rgba(15,23,42,0.04)] lg:px-6">
         <div className="flex shrink-0 items-center gap-2">
@@ -224,7 +224,7 @@ export function AppShell({ courses, children }: AppShellProps) {
 
       {/* 全局 Toast */}
       {toast && (
-        <div className="no-print fixed right-4 bottom-24 z-50 lg:bottom-6">
+        <div className="no-print fixed right-4 bottom-[calc(6rem+env(safe-area-inset-bottom))] z-50 lg:bottom-6">
           <div
             className={`max-w-md rounded-2xl px-4 py-2.5 text-sm font-medium text-white shadow-lg ${
               toast.tone === 'error'

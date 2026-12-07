@@ -28,6 +28,7 @@ import {
   type MaterialItem,
   type MaterialSource,
 } from '@/services/materials-client';
+import { downloadBlobFile } from '@/services/pdf-exporter';
 import { createUuid, db, loadAppSettings, nowIso } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
 
@@ -583,14 +584,7 @@ export function MaterialsPage({
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        const url = URL.createObjectURL(m.blob);
-                        const a = document.createElement('a');
-                        a.href = url;
-                        a.download = m.filename;
-                        a.click();
-                        URL.revokeObjectURL(url);
-                      }}
+                      onClick={() => downloadBlobFile(m.blob, m.filename)}
                       className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50"
                     >
                       <Download className="h-3.5 w-3.5" />
