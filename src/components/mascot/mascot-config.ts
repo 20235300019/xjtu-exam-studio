@@ -27,10 +27,10 @@ const MASCOT_PROFILES: Record<MascotCharacterId, MascotProfile> = {
     id: 'yuu',
     name: '小侑',
     src: {
-      peek: '/mascot/peek.png',
-      cheer: '/mascot/cheer.png',
-      puzzle: '/mascot/puzzle.png',
-      tired: '/mascot/tired.png',
+      peek: `${import.meta.env.BASE_URL}mascot/peek.png`,
+      cheer: `${import.meta.env.BASE_URL}mascot/cheer.png`,
+      puzzle: `${import.meta.env.BASE_URL}mascot/puzzle.png`,
+      tired: `${import.meta.env.BASE_URL}mascot/tired.png`,
     },
     lines: {
       overviewHover: '小侑提醒：今天也一起把题一步步吃透吧～',
@@ -52,10 +52,10 @@ const MASCOT_PROFILES: Record<MascotCharacterId, MascotProfile> = {
     id: 'touko',
     name: '七海灯子',
     src: {
-      peek: '/mascot/touko-peek.png',
-      cheer: '/mascot/touko-cheer.png',
-      puzzle: '/mascot/touko-puzzle.png',
-      tired: '/mascot/touko-tired.png',
+      peek: `${import.meta.env.BASE_URL}mascot/touko-peek.png`,
+      cheer: `${import.meta.env.BASE_URL}mascot/touko-cheer.png`,
+      puzzle: `${import.meta.env.BASE_URL}mascot/touko-puzzle.png`,
+      tired: `${import.meta.env.BASE_URL}mascot/touko-tired.png`,
     },
     lines: {
       overviewHover: '灯子：稳住节奏，把每个定理和步骤都推演到位。',

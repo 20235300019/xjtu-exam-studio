@@ -4,6 +4,9 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+const rawBase = (process.env.VITE_BASE_PATH || '/').trim();
+const base = `/${rawBase.replace(/^\/+|\/+$/g, '')}/`.replace(/\/+/g, '/');
+
 export default defineConfig({
   plugins: [
     react(),
@@ -18,23 +21,23 @@ export default defineConfig({
         background_color: '#F4F6F8',
         display: 'standalone',
         orientation: 'any',
-        start_url: '/',
-        scope: '/',
+        start_url: base,
+        scope: base,
         icons: [
           {
-            src: '/icons/pwa-192.png',
+            src: `${base}icons/pwa-192.png`,
             sizes: '192x192',
             type: 'image/png',
             purpose: 'any',
           },
           {
-            src: '/icons/pwa-512.png',
+            src: `${base}icons/pwa-512.png`,
             sizes: '512x512',
             type: 'image/png',
             purpose: 'any',
           },
           {
-            src: '/icons/pwa-512.png',
+            src: `${base}icons/pwa-512.png`,
             sizes: '512x512',
             type: 'image/png',
             purpose: 'maskable',
@@ -46,7 +49,7 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,ico,png,jpg,jpeg,svg,webp,woff,woff2,ttf}'],
         maximumFileSizeToCacheInBytes: 15 * 1024 * 1024,
         cleanupOutdatedCaches: true,
-        navigateFallback: '/index.html',
+        navigateFallback: `${base}index.html`,
       },
     }),
   ],
@@ -55,7 +58,7 @@ export default defineConfig({
       '@': path.resolve(__dirname, 'src'),
     },
   },
-  base: '/',
+  base,
   build: {
     rollupOptions: {
       output: {

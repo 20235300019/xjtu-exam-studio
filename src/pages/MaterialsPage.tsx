@@ -267,7 +267,7 @@ export function MaterialsPage({
           className="pointer-events-none fixed bottom-0 left-1/2 z-0 -translate-x-1/2"
         >
           <MascotSticker
-            src="/bg/materials-lineart.png"
+            src={`${import.meta.env.BASE_URL}bg/materials-lineart.png`}
             alt=""
             className={`w-[85vw] max-w-[660px] max-h-[58vh] object-contain object-bottom mix-blend-multiply contrast-125 transition-opacity duration-300 [mask-image:radial-gradient(ellipse_at_50%_50%,black_65%,transparent_100%)] [-webkit-mask-image:radial-gradient(ellipse_at_50%_50%,black_65%,transparent_100%)] ${
               hasSearchOrList ? 'opacity-[0.10]' : 'opacity-[0.32]'

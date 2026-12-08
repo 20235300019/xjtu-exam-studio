@@ -187,7 +187,7 @@ export function MistakesPage() {
       {/* 薄弱考点权重诊断（默认收起仅保留前 3 高权重胶囊）+ 右上角 /mascot/mistakes-peek.png */}
       <section className="relative mt-2 rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none">
         <MascotSticker
-          src="/mascot/mistakes-peek.png"
+          src={`${import.meta.env.BASE_URL}mascot/mistakes-peek.png`}
           alt="错题诊断挂件"
           className="absolute -top-6 right-5 z-10 w-14 object-contain sm:w-16"
         />
@@ -460,7 +460,7 @@ export function MistakesPage() {
         {visibleMistakes.length === 0 && (
           <div className="rounded-3xl bg-white p-8 text-center text-sm text-slate-500 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:text-slate-400 dark:shadow-none">
             <MascotSticker
-              src="/mascot/mistakes-clear.png"
+              src={`${import.meta.env.BASE_URL}mascot/mistakes-clear.png`}
               alt="待攻克错题清零"
               className="mx-auto mb-3 w-28 object-contain"
             />
