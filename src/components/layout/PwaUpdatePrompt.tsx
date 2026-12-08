@@ -150,10 +150,14 @@ export function PwaUpdatePrompt() {
 
   const handleApplyUpdate = async () => {
     if (platform.isTauri) {
-      const targetUrl =
-        manifest?.apk_download_url?.trim() ||
-        manifest?.release_notes_url?.trim() ||
-        `${PROJECT_HOMEPAGE_URL}/releases`;
+      const isMobileApk = platform.isAndroid || platform.isHarmonyOS;
+      const targetUrl = isMobileApk
+        ? manifest?.apk_download_url?.trim() ||
+          manifest?.release_notes_url?.trim() ||
+          `${PROJECT_HOMEPAGE_URL}/releases/latest`
+        : manifest?.release_notes_url?.trim() ||
+          manifest?.apk_download_url?.trim() ||
+          `${PROJECT_HOMEPAGE_URL}/releases/latest`;
       window.open(targetUrl, '_blank', 'noopener,noreferrer');
       setModalOpen(false);
       return;

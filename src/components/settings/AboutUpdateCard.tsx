@@ -25,16 +25,14 @@ import {
   PROJECT_HOMEPAGE_URL,
   type ChangelogEntry,
 } from '@/services/app-updater';
-import { detectPlatform } from '@/storage/platform';
+import { detectPlatform, getPlatformRuntimeLabel } from '@/storage/platform';
 
 interface AboutUpdateCardProps {
   showToast: (message: string, tone?: 'info' | 'success' | 'error') => void;
 }
 
 function getRuntimeBadge(platform: ReturnType<typeof detectPlatform>): string {
-  if (platform.isTauri) return '桌面客户端';
-  if (platform.isStandalonePWA) return '独立 PWA';
-  return '浏览器网页';
+  return getPlatformRuntimeLabel(platform);
 }
 
 /**
@@ -216,7 +214,9 @@ export function AboutUpdateCard({ showToast }: AboutUpdateCardProps) {
             <div>
               <div className="font-medium text-slate-700 dark:text-slate-200">检查软件更新</div>
               <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                自动核对最新版本清单与 Service Worker 缓存
+                {platform.isTauri
+                  ? '从云端核对最新版本清单并前往下载新版安装包'
+                  : '自动核对最新版本清单与 Service Worker 缓存'}
               </div>
             </div>
             <button

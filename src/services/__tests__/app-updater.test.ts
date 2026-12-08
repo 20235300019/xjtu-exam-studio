@@ -10,9 +10,12 @@ import {
   compareAppVersions,
   fetchVersionManifest,
   getIgnoredUpdateVersion,
+  REMOTE_VERSION_MANIFEST_URL,
+  resolveVersionManifestUrl,
   setIgnoredUpdateVersion,
   shouldPromptUpdate,
 } from '@/services/app-updater';
+import { getPlatformRuntimeLabel } from '@/storage/platform';
 
 function createMemoryStorage(initial: Record<string, string> = {}) {
   const map = new Map<string, string>(Object.entries(initial));
@@ -57,7 +60,128 @@ describe('shouldPromptUpdate & ignored version persistence', () => {
   });
 });
 
+describe('resolveVersionManifestUrl', () => {
+  it('resolves root path for standard Web / PWA deployments', () => {
+    expect(
+      resolveVersionManifestUrl({ baseUrl: '/', isTauri: false, timestamp: 1700000000000 }),
+    ).toBe('/version.json?t=1700000000000');
+  });
+
+  it('resolves GitHub Pages subpath with or without trailing slash', () => {
+    expect(
+      resolveVersionManifestUrl({
+        baseUrl: '/xjtu-exam-studio/',
+        isTauri: false,
+        timestamp: 1700000000000,
+      }),
+    ).toBe('/xjtu-exam-studio/version.json?t=1700000000000');
+    expect(
+      resolveVersionManifestUrl({
+        baseUrl: '/xjtu-exam-studio',
+        isTauri: false,
+        timestamp: 1700000000000,
+      }),
+    ).toBe('/xjtu-exam-studio/version.json?t=1700000000000');
+  });
+
+  it('forces remote GitHub Pages manifest URL inside Tauri Desktop / Android APK', () => {
+    expect(
+      resolveVersionManifestUrl({
+        baseUrl: '/',
+        isTauri: true,
+        timestamp: 1700000000000,
+      }),
+    ).toBe(`${REMOTE_VERSION_MANIFEST_URL}?t=1700000000000`);
+
+    expect(
+      resolveVersionManifestUrl({
+        isTauri: true,
+        remoteUrl: 'https://example.com/version.json?channel=stable',
+        timestamp: 1700000000000,
+      }),
+    ).toBe('https://example.com/version.json?channel=stable&t=1700000000000');
+  });
+});
+
+describe('getPlatformRuntimeLabel', () => {
+  it('distinguishes Android/HarmonyOS APK, desktop client, standalone PWA, and browser web', () => {
+    expect(
+      getPlatformRuntimeLabel({
+        isTauri: true,
+        isIOS: false,
+        isAndroid: true,
+        isHarmonyOS: false,
+        isStandalonePWA: false,
+      }),
+    ).toBe('Android / 鸿蒙 APK');
+
+    expect(
+      getPlatformRuntimeLabel({
+        isTauri: true,
+        isIOS: false,
+        isAndroid: false,
+        isHarmonyOS: true,
+        isStandalonePWA: false,
+      }),
+    ).toBe('Android / 鸿蒙 APK');
+
+    expect(
+      getPlatformRuntimeLabel({
+        isTauri: true,
+        isIOS: false,
+        isAndroid: false,
+        isHarmonyOS: false,
+        isStandalonePWA: false,
+      }),
+    ).toBe('桌面客户端');
+
+    expect(
+      getPlatformRuntimeLabel({
+        isTauri: false,
+        isIOS: true,
+        isAndroid: false,
+        isHarmonyOS: false,
+        isStandalonePWA: true,
+      }),
+    ).toBe('独立 PWA');
+
+    expect(
+      getPlatformRuntimeLabel({
+        isTauri: false,
+        isIOS: false,
+        isAndroid: false,
+        isHarmonyOS: false,
+        isStandalonePWA: false,
+      }),
+    ).toBe('浏览器网页');
+  });
+});
+
 describe('fetchVersionManifest', () => {
+  it('fetches remote version.json when running inside Tauri APK/Desktop', async () => {
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      expect(url.startsWith(`${REMOTE_VERSION_MANIFEST_URL}?t=`)).toBe(true);
+      expect(init?.cache).toBe('no-store');
+      return new Response(
+        JSON.stringify({
+          latest_version: '2.1.2',
+          released_at: '2026-12-09',
+          release_notes_url: 'https://github.com/20235300019/xjtu-exam-studio/releases',
+          apk_download_url: 'https://github.com/20235300019/xjtu-exam-studio/releases/latest',
+          changelog: [],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }) as unknown as typeof fetch;
+
+    const manifest = await fetchVersionManifest('/', 5000, mockFetch, true);
+    expect(manifest?.latest_version).toBe('2.1.2');
+    expect(manifest?.apk_download_url).toBe(
+      'https://github.com/20235300019/xjtu-exam-studio/releases/latest',
+    );
+  });
+
   it('fetches version.json with no-store cache and timestamp query', async () => {
     const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       expect(String(input)).toMatch(/^\/xjtu-exam-studio\/version\.json\?t=\d+$/);

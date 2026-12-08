@@ -1,0 +1,163 @@
+name: Release Android APK (Android 8.0+ & HarmonyOS 2/3/4)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Java JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK & Build Tools
+        run: |
+          NDK_VERSION="27.0.11902837"
+          BUILD_TOOLS_VERSION="34.0.0"
+          sdkmanager "platforms;android-34" "platforms;android-35" "build-tools;${BUILD_TOOLS_VERSION}" "ndk;${NDK_VERSION}"
+          echo "NDK_HOME=${ANDROID_HOME}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+          echo "${ANDROID_HOME}/build-tools/${BUILD_TOOLS_VERSION}" >> "$GITHUB_PATH"
+
+      - name: Setup Rust stable & aarch64 Android target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install frontend dependencies & run unit tests
+        run: |
+          npm ci
+          npm test
+
+      - name: Initialize Tauri Android project
+        run: |
+          npx --yes @tauri-apps/cli@^2 android init --ci
+          MANIFEST="src-tauri/gen/android/app/src/main/AndroidManifest.xml"
+          if [ ! -f "$MANIFEST" ]; then
+            echo "AndroidManifest.xml not found at $MANIFEST"
+            exit 1
+          fi
+          if ! grep -q 'android.permission.INTERNET' "$MANIFEST"; then
+            sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET" \/>\n    <application/' "$MANIFEST"
+          fi
+          echo "=== AndroidManifest.xml ==="
+          cat "$MANIFEST"
+
+      - name: Build Tauri Android APK (arm64 / aarch64)
+        run: npx --yes @tauri-apps/cli@^2 android build --apk --target aarch64
+
+      - name: Align and sign APK
+        id: sign_apk
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          RAW_APK=$(find src-tauri/gen/android/app/build/outputs/apk -type f -name "*-release*.apk" | head -n 1 || true)
+          if [ -z "$RAW_APK" ]; then
+            RAW_APK=$(find src-tauri/gen/android/app/build/outputs/apk -type f -name "*.apk" | head -n 1 || true)
+          fi
+          if [ -z "$RAW_APK" ]; then
+            echo "No APK generated under src-tauri/gen/android/app/build/outputs/apk"
+            exit 1
+          fi
+          echo "Found built APK: $RAW_APK"
+
+          mkdir -p dist-android
+          ALIGNED_APK="dist-android/aligned.apk"
+          SIGNED_APK="dist-android/xjtu-exam-studio-v${VERSION}-android-arm64.apk"
+
+          zipalign -f -p 4 "$RAW_APK" "$ALIGNED_APK"
+
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ] && [ -n "${ANDROID_KEYSTORE_PASSWORD:-}" ] && [ -n "${ANDROID_KEY_ALIAS:-}" ]; then
+            echo "Signing APK with configured release keystore Secret..."
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > /tmp/release-keystore.jks
+            KEY_PASS="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
+            apksigner sign \
+              --ks /tmp/release-keystore.jks \
+              --ks-pass "pass:${ANDROID_KEYSTORE_PASSWORD}" \
+              --ks-key-alias "${ANDROID_KEY_ALIAS}" \
+              --key-pass "pass:${KEY_PASS}" \
+              --out "$SIGNED_APK" \
+              "$ALIGNED_APK"
+            rm -f /tmp/release-keystore.jks
+            SIGNING_MODE="official"
+          else
+            echo "No release keystore Secrets configured; generating ephemeral self-signed certificate..."
+            keytool -genkeypair -v \
+              -keystore /tmp/temp-release.jks \
+              -alias xjtu-exam-studio-temp \
+              -keyalg RSA -keysize 2048 -validity 3650 \
+              -storepass temp123456 -keypass temp123456 \
+              -dname "CN=XJTU Exam Studio, OU=Community, O=XJTU, L=Xian, ST=Shaanxi, C=CN"
+            apksigner sign \
+              --ks /tmp/temp-release.jks \
+              --ks-pass pass:temp123456 \
+              --ks-key-alias xjtu-exam-studio-temp \
+              --key-pass pass:temp123456 \
+              --out "$SIGNED_APK" \
+              "$ALIGNED_APK"
+            rm -f /tmp/temp-release.jks
+            SIGNING_MODE="ephemeral"
+          fi
+
+          rm -f "$ALIGNED_APK"
+          apksigner verify --print-certs "$SIGNED_APK"
+          ls -lh "$SIGNED_APK"
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "apk_path=$SIGNED_APK" >> "$GITHUB_OUTPUT"
+          echo "signing_mode=$SIGNING_MODE" >> "$GITHUB_OUTPUT"
+
+      - name: Upload signed APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: xjtu-exam-studio-v${{ steps.sign_apk.outputs.version }}-android-arm64
+          path: ${{ steps.sign_apk.outputs.apk_path }}
+          retention-days: 30
+
+      - name: Attach APK to GitHub Release (on v* tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          files: ${{ steps.sign_apk.outputs.apk_path }}
+          name: 'XJTU Exam Studio v${{ steps.sign_apk.outputs.version }}'
+          draft: true
+          append_body: true
+          body: |
+            ## XJTU Exam Studio v${{ steps.sign_apk.outputs.version }} Android / 鸿蒙 APK
+
+            - **适用设备**：Android 8.0+ 及 HarmonyOS 2 / 3 / 4 安卓兼容层（64 位 `arm64-v8a` / `aarch64`）。
+            - **安装文件**：`xjtu-exam-studio-v${{ steps.sign_apk.outputs.version }}-android-arm64.apk`
+            - **当前签名方式**：`${{ steps.sign_apk.outputs.signing_mode == 'official' && '固定正式证书签名（支持后续无缝覆盖升级）' || '临时自签名证书（仅适合抢先实测；正式长期分发前建议配置固定签名 Secret 以支持无缝覆盖升级）' }}`
+            - **使用提示**：本软件本体不含任何版权题库，安装后请在「课程包 & 设置」导入 `.examhub` 课程包。

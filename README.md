@@ -47,7 +47,13 @@
   npm run tauri:build
   ```
 
-### 3. 本地开发运行
+### 3. Android 8.0+ / 鸿蒙（HarmonyOS 2/3/4）APK 客户端
+
+- 支持在 GitHub Actions 页面点击 **`Run workflow`** 3 分钟云端打出签名可安装的 `.apk`（`arm64`），并在推送 `v*` 标签时自动挂载至 GitHub Releases；
+- 内置远端 `version.json` 更新公告检测，支持弹出新版提醒并跳转下载覆盖升级；
+- 详细操作与固定签名证书（`.jks`）配置教程见：[docs/ANDROID_APK_GUIDE.md](./docs/ANDROID_APK_GUIDE.md)。
+
+### 4. 本地开发运行
 
 ```powershell
 npm install

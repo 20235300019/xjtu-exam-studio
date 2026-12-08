@@ -34,6 +34,26 @@ export function detectPlatform(): PlatformInfo {
   return { isTauri, isIOS, isAndroid, isHarmonyOS, isStandalonePWA };
 }
 
+export type RuntimeLabel =
+  | 'Android / 鸿蒙 APK'
+  | '桌面客户端'
+  | '独立 PWA'
+  | '浏览器网页';
+
+/** 根据当前宿主环境返回统一的运行形态标签 */
+export function getPlatformRuntimeLabel(
+  platform: PlatformInfo = detectPlatform(),
+): RuntimeLabel {
+  if (platform.isTauri) {
+    if (platform.isAndroid || platform.isHarmonyOS) {
+      return 'Android / 鸿蒙 APK';
+    }
+    return '桌面客户端';
+  }
+  if (platform.isStandalonePWA) return '独立 PWA';
+  return '浏览器网页';
+}
+
 /** 生成兼容全浏览器（含非 HTTPS 局域网 Safari）的 UUID v4 */
 export function createUuid(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {

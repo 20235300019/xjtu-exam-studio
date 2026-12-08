@@ -1,9 +1,13 @@
 import { z } from 'zod';
+import { detectPlatform } from '@/storage/platform';
 
 export const APP_VERSION =
   typeof __APP_VERSION__ !== 'undefined' && __APP_VERSION__ ? __APP_VERSION__ : '2.1.1';
 
 export const PROJECT_HOMEPAGE_URL = 'https://github.com/20235300019/xjtu-exam-studio';
+export const REMOTE_VERSION_MANIFEST_URL =
+  (import.meta.env.VITE_VERSION_MANIFEST_URL as string | undefined)?.trim() ||
+  'https://20235300019.github.io/xjtu-exam-studio/version.json';
 export const IGNORED_UPDATE_VERSION_KEY = 'xjtu_exam_ignored_update_version_v1';
 
 export const ChangelogEntrySchema = z.object({
@@ -153,6 +157,34 @@ export function shouldPromptUpdate(
   return true;
 }
 
+export interface ResolveVersionManifestUrlOptions {
+  baseUrl?: string;
+  isTauri?: boolean;
+  remoteUrl?: string;
+  timestamp?: number;
+}
+
+/**
+ * 解析 version.json 请求地址：
+ * - Tauri 桌面端 / Android APK 内强制请求远端 GitHub Pages 清单，避免只读到本地打包旧文件；
+ * - Web / PWA 环境沿用当前部署路径（兼容根路径 `/` 与 GitHub Pages 子路径 `/xjtu-exam-studio/`）。
+ */
+export function resolveVersionManifestUrl(
+  options?: ResolveVersionManifestUrlOptions,
+): string {
+  const isTauri = options?.isTauri ?? detectPlatform().isTauri;
+  const ts = options?.timestamp ?? Date.now();
+  if (isTauri) {
+    const target = (options?.remoteUrl ?? REMOTE_VERSION_MANIFEST_URL).trim();
+    const sep = target.includes('?') ? '&' : '?';
+    return `${target}${sep}t=${ts}`;
+  }
+
+  const rawBase = (options?.baseUrl ?? import.meta.env.BASE_URL ?? '/').trim() || '/';
+  const normalizedBase = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+  return `${normalizedBase}version.json?t=${ts}`;
+}
+
 /**
  * 实时拉取公开版本清单（带 no-store、时间戳防缓存与 8s 超时保护）；
  * 断网或异常时静默返回 null，绝不阻塞离线刷题。
@@ -161,14 +193,16 @@ export async function fetchVersionManifest(
   baseUrl?: string,
   timeoutMs = 8000,
   fetchFn?: typeof fetch,
+  isTauriOverride?: boolean,
 ): Promise<VersionManifest | null> {
   const resolvedFetch =
     fetchFn ?? (typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null);
   if (!resolvedFetch) return null;
 
-  const rawBase = (baseUrl ?? import.meta.env.BASE_URL ?? '/').trim() || '/';
-  const normalizedBase = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
-  const url = `${normalizedBase}version.json?t=${Date.now()}`;
+  const url = resolveVersionManifestUrl({
+    baseUrl,
+    isTauri: isTauriOverride,
+  });
 
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer =
