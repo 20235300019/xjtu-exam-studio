@@ -12,6 +12,7 @@
     "test": "vitest run",
     "migrate:legacy": "node tools/migrate-legacy-db/export-packs.mjs",
     "icons:generate": "node tools/generate-icons.mjs",
+    "tauri": "npx --yes @tauri-apps/cli@^2",
     "tauri:dev": "npx @tauri-apps/cli@^2 dev",
     "tauri:build": "npx @tauri-apps/cli@^2 build"
   },
