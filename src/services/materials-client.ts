@@ -1,12 +1,15 @@
 /**
  * 西交双学辅公开资料库客户端（仲英学辅 zyxf.top + 彭康学导团 v2.pkxdt.cn）
- * - 支持可选 Cloudflare Worker 代理 URL（解决纯前端/iPad PWA 跨域 CORS）
- * - 支持目录浏览、双源联合搜索、解析下载直链以及离线缓存到本地 IndexedDB
+ * - 支持免配置静态资料索引（materials-index.json）离线缓存与纯前端秒搜/目录浏览
+ * - 支持可选 Cloudflare Worker 代理 URL（实时检索 + 离线缓存 PDF 到本机 IndexedDB）
  */
+import { DEFAULT_CATALOG_URL } from '@/types/settings';
+
 const ZYXF_SITE = 'https://zyxf.top';
 const ZYXF_API = `${ZYXF_SITE}/api`;
 const PKXDT_SITE = 'https://v2.pkxdt.cn';
 const PKXDT_API = `${PKXDT_SITE}/api/v1`;
+const STATIC_INDEX_STORAGE_PREFIX = 'xjtu_exam_studio_materials_index_v1::';
 
 export type MaterialSource = 'zyxf' | 'pkxdt';
 
@@ -47,6 +50,296 @@ export interface MaterialSearchResult {
   files: MaterialItem[];
   page?: number;
   totalPages?: number;
+}
+
+export interface StaticMaterialSourceInfo {
+  site: string;
+  status: string;
+  message?: string;
+  folder_count: number;
+  file_count: number;
+}
+
+export interface StaticMaterialFolder {
+  source: MaterialSource;
+  id: string;
+  parent_id: string | null;
+  name: string;
+  description?: string;
+  path: string;
+  isFolder: true;
+  fileCount?: number | null;
+  sizeBytes: number;
+  sizeText: string;
+  dateLabel: string;
+}
+
+export interface StaticMaterialFile {
+  source: MaterialSource;
+  id: string;
+  name: string;
+  description?: string;
+  path: string;
+  isFolder: false;
+  sizeBytes: number;
+  sizeText: string;
+  ext: string;
+  dateLabel: string;
+  webUrl?: string;
+  downloadUrl?: string;
+}
+
+export interface StaticMaterialsIndex {
+  generated_at: string;
+  sources: Partial<Record<MaterialSource, StaticMaterialSourceInfo>>;
+  folders: StaticMaterialFolder[];
+  files: StaticMaterialFile[];
+}
+
+const staticIndexMemoryCache = new Map<string, StaticMaterialsIndex>();
+
+/**
+ * 基于当前 catalog_url 同目录解析 materials-index.json 地址
+ */
+export function resolveMaterialsIndexUrl(catalogUrl?: string): string {
+  const raw = (catalogUrl || '').trim() || DEFAULT_CATALOG_URL;
+  try {
+    const base =
+      typeof window !== 'undefined' && window.location?.href ? window.location.href : DEFAULT_CATALOG_URL;
+    const resolvedCatalog = new URL(raw, base);
+    return new URL('materials-index.json', resolvedCatalog).toString();
+  } catch {
+    const clean = raw.split('?')[0].split('#')[0];
+    if (clean.endsWith('/')) return `${clean}materials-index.json`;
+    const lastSlash = clean.lastIndexOf('/');
+    if (lastSlash >= 0) return `${clean.slice(0, lastSlash + 1)}materials-index.json`;
+    return 'materials-index.json';
+  }
+}
+
+function readCachedStaticIndex(indexUrl: string): StaticMaterialsIndex | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(`${STATIC_INDEX_STORAGE_PREFIX}${indexUrl}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StaticMaterialsIndex;
+    if (parsed && Array.isArray(parsed.folders) && Array.isArray(parsed.files)) {
+      return parsed;
+    }
+  } catch {
+    // 忽略存储读取失败
+  }
+  return null;
+}
+
+function writeCachedStaticIndex(indexUrl: string, data: StaticMaterialsIndex): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(`${STATIC_INDEX_STORAGE_PREFIX}${indexUrl}`, JSON.stringify(data));
+  } catch {
+    // 忽略容量或隐私模式限制
+  }
+}
+
+/**
+ * 拉取静态资料索引（带内存 + localStorage 轻量缓存，断网也可离线检索）
+ */
+export async function fetchStaticMaterialsIndex(
+  catalogUrl?: string,
+  options?: { forceRefresh?: boolean },
+): Promise<StaticMaterialsIndex> {
+  const indexUrl = resolveMaterialsIndexUrl(catalogUrl);
+  if (!options?.forceRefresh) {
+    const mem = staticIndexMemoryCache.get(indexUrl);
+    if (mem) return mem;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const res = await fetch(indexUrl, {
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      throw new Error(`静态资料索引拉取失败 (HTTP ${res.status})`);
+    }
+    const json = (await res.json()) as StaticMaterialsIndex;
+    if (!json || !Array.isArray(json.folders) || !Array.isArray(json.files)) {
+      throw new Error('静态资料索引格式无效');
+    }
+    staticIndexMemoryCache.set(indexUrl, json);
+    writeCachedStaticIndex(indexUrl, json);
+    return json;
+  } catch (err) {
+    const cached = readCachedStaticIndex(indexUrl);
+    if (cached) {
+      staticIndexMemoryCache.set(indexUrl, cached);
+      return cached;
+    }
+    throw err instanceof Error ? err : new Error('无法加载静态资料索引');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function toMaterialItem(entry: StaticMaterialFolder | StaticMaterialFile): MaterialItem {
+  if (entry.isFolder) {
+    return {
+      source: entry.source,
+      id: entry.id,
+      name: entry.name,
+      description: entry.description,
+      path: entry.path,
+      isFolder: true,
+      fileCount: entry.fileCount ?? null,
+      sizeBytes: entry.sizeBytes || 0,
+      sizeText: entry.sizeText || '',
+      ext: '',
+      dateLabel: entry.dateLabel || '',
+    };
+  }
+  return {
+    source: entry.source,
+    id: entry.id,
+    name: entry.name,
+    description: entry.description,
+    path: entry.path,
+    isFolder: false,
+    sizeBytes: entry.sizeBytes || 0,
+    sizeText: entry.sizeText || '',
+    ext: entry.ext || '',
+    dateLabel: entry.dateLabel || '',
+    webUrl: entry.webUrl,
+    downloadUrl: entry.downloadUrl,
+  };
+}
+
+/**
+ * 基于静态索引的纯前端搜索（不区分大小写、支持多关键词空格分词匹配文件名/目录路径/简介）
+ */
+export function searchStaticMaterials(
+  index: StaticMaterialsIndex,
+  keyword: string,
+): Record<MaterialSource, MaterialSearchResult> {
+  const tokens = keyword
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+
+  const empty = (source: MaterialSource): MaterialSearchResult => ({
+    source,
+    truncated: false,
+    folders: [],
+    files: [],
+  });
+
+  const result: Record<MaterialSource, MaterialSearchResult> = {
+    zyxf: empty('zyxf'),
+    pkxdt: empty('pkxdt'),
+  };
+
+  if (tokens.length === 0) return result;
+
+  const matches = (name: string, path: string, description?: string): boolean => {
+    const haystack = `${name} ${path} ${description || ''}`.toLowerCase();
+    return tokens.every((t) => haystack.includes(t));
+  };
+
+  const MAX_FOLDERS = 60;
+  const MAX_FILES = 120;
+
+  for (const folder of index.folders) {
+    if (!matches(folder.name, folder.path, folder.description)) continue;
+    const bucket = result[folder.source];
+    if (!bucket) continue;
+    if (bucket.folders.length < MAX_FOLDERS) {
+      bucket.folders.push(toMaterialItem(folder));
+    } else {
+      bucket.truncated = true;
+    }
+  }
+
+  for (const file of index.files) {
+    if (!matches(file.name, file.path, file.description)) continue;
+    const bucket = result[file.source];
+    if (!bucket) continue;
+    if (bucket.files.length < MAX_FILES) {
+      bucket.files.push(toMaterialItem(file));
+    } else {
+      bucket.truncated = true;
+    }
+  }
+
+  return result;
+}
+
+/**
+ * 基于静态索引的纯前端目录逐级浏览（支持按路径或文件夹 ID 浏览及面包屑导航）
+ */
+export function browseStaticMaterials(
+  index: StaticMaterialsIndex,
+  source: MaterialSource,
+  folderPath = '',
+): MaterialBrowseResult {
+  const sourceFolders = index.folders.filter((f) => f.source === source);
+  const sourceFiles = index.files.filter((f) => f.source === source);
+  const targetKey = folderPath.trim();
+
+  if (!targetKey) {
+    return {
+      source,
+      breadcrumbs: [],
+      folders: sourceFolders.filter((f) => f.parent_id === null).map(toMaterialItem),
+      files: sourceFiles.filter((f) => !f.path).map(toMaterialItem),
+      page: 1,
+      totalPages: 1,
+    };
+  }
+
+  const byId = new Map(sourceFolders.map((f) => [f.id, f]));
+  const targetFolder =
+    sourceFolders.find((f) => f.path === targetKey) || byId.get(targetKey) || null;
+
+  if (targetFolder) {
+    const breadcrumbs: MaterialBreadcrumb[] = [];
+    let cursor: StaticMaterialFolder | undefined = targetFolder;
+    const guard = new Set<string>();
+    while (cursor && !guard.has(cursor.id)) {
+      guard.add(cursor.id);
+      breadcrumbs.unshift({ id: cursor.path, name: cursor.name });
+      cursor = cursor.parent_id ? byId.get(cursor.parent_id) : undefined;
+    }
+
+    return {
+      source,
+      breadcrumbs,
+      folders: sourceFolders.filter((f) => f.parent_id === targetFolder.id).map(toMaterialItem),
+      files: sourceFiles.filter((f) => f.path === targetFolder.path).map(toMaterialItem),
+      page: 1,
+      totalPages: 1,
+    };
+  }
+
+  // 兜底：当索引中缺少对应 folder 记录但传入了路径时，按路径前缀匹配
+  const prefix = `${targetKey} / `;
+  const segments = targetKey.split(' / ').filter(Boolean);
+  const breadcrumbs: MaterialBreadcrumb[] = segments.map((seg, idx) => ({
+    id: segments.slice(0, idx + 1).join(' / '),
+    name: seg,
+  }));
+
+  return {
+    source,
+    breadcrumbs,
+    folders: sourceFolders
+      .filter((f) => f.path.startsWith(prefix) && !f.path.slice(prefix.length).includes(' / '))
+      .map(toMaterialItem),
+    files: sourceFiles.filter((f) => f.path === targetKey).map(toMaterialItem),
+    page: 1,
+    totalPages: 1,
+  };
 }
 
 export function formatBytes(bytes: number): string {

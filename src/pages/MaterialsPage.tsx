@@ -1,6 +1,7 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
+  CheckCircle2,
   ChevronRight,
   Download,
   ExternalLink,
@@ -8,13 +9,12 @@ import {
   FileText,
   Folder,
   FolderOpen,
-  Globe,
   HardDriveDownload,
   Lightbulb,
   Loader2,
   Search,
   Trash2,
-  X,
+  Upload,
 } from 'lucide-react';
 import { MascotSticker } from '@/components/mascot/MascotSticker';
 const KnowledgeHubPage = lazy(() =>
@@ -22,19 +22,27 @@ const KnowledgeHubPage = lazy(() =>
 );
 import {
   browseMaterials,
+  browseStaticMaterials,
   downloadMaterialAsBlob,
+  fetchStaticMaterialsIndex,
   formatBytes,
   resolveMaterialDirectUrl,
   searchMaterials,
+  searchStaticMaterials,
   type MaterialBreadcrumb,
   type MaterialItem,
   type MaterialSource,
+  type StaticMaterialsIndex,
 } from '@/services/materials-client';
 import { downloadBlobFile } from '@/services/pdf-exporter';
 import { createUuid, db, loadAppSettings, nowIso } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
 
-const PROXY_BANNER_STORAGE_KEY = 'xjtu_exam_studio_hide_proxy_banner';
+function isTauriRuntime(): boolean {
+  if (typeof window === 'undefined') return false;
+  const w = window as { __TAURI_INTERNALS__?: unknown; __TAURI__?: unknown };
+  return Boolean(w.__TAURI_INTERNALS__ || w.__TAURI__);
+}
 
 function getCourseQuickKeywords(courseId: string, courseName = ''): string[] {
   const key = `${courseId} ${courseName}`.toLowerCase();
@@ -59,22 +67,20 @@ export function MaterialsPage({
 }: {
   initialSection?: 'materials' | 'knowledge';
 }) {
-  const { activeCourseId, showToast, setActiveView } = useAppStore();
+  const { activeCourseId, showToast } = useAppStore();
   const [section, setSection] = useState<'materials' | 'knowledge'>(initialSection);
   const [tab, setTab] = useState<'search' | 'browse' | 'offline'>('search');
 
   useEffect(() => {
     setSection(initialSection);
   }, [initialSection]);
-  const [source, setSource] = useState<MaterialSource>('zyxf');
+  const [source, setSource] = useState<MaterialSource>('pkxdt');
   const [proxyUrl, setProxyUrl] = useState('');
-  const [proxyBannerDismissed, setProxyBannerDismissed] = useState(() => {
-    try {
-      return localStorage.getItem(PROXY_BANNER_STORAGE_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
+  const [catalogUrl, setCatalogUrl] = useState('');
+  const [staticIndex, setStaticIndex] = useState<StaticMaterialsIndex | null>(null);
+  const [staticIndexLoading, setStaticIndexLoading] = useState(false);
+  const [staticIndexError, setStaticIndexError] = useState('');
+  const localImportInputRef = useRef<HTMLInputElement | null>(null);
 
   const activeCourse = useLiveQuery(
     () => (activeCourseId ? db.courses.get(activeCourseId) : undefined),
@@ -106,9 +112,56 @@ export function MaterialsPage({
     [],
   );
 
+  const canLiveProxy = Boolean(proxyUrl.trim()) || isTauriRuntime();
+
   useEffect(() => {
-    loadAppSettings().then((s) => setProxyUrl(s.materials_proxy_url || ''));
+    let cancelled = false;
+    loadAppSettings().then((s) => {
+      if (cancelled) return;
+      const pUrl = (s.materials_proxy_url || '').trim();
+      const cUrl = (s.catalog_url || '').trim();
+      setProxyUrl(pUrl);
+      setCatalogUrl(cUrl);
+      if (!pUrl && !isTauriRuntime()) {
+        setStaticIndexLoading(true);
+        fetchStaticMaterialsIndex(cUrl)
+          .then((idx) => {
+            if (!cancelled) {
+              setStaticIndex(idx);
+              setStaticIndexError('');
+            }
+          })
+          .catch((err) => {
+            if (!cancelled) {
+              setStaticIndexError(err instanceof Error ? err.message : '离线索引加载失败');
+            }
+          })
+          .finally(() => {
+            if (!cancelled) setStaticIndexLoading(false);
+          });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
+
+  const ensureStaticIndex = async (): Promise<StaticMaterialsIndex> => {
+    if (staticIndex) return staticIndex;
+    setStaticIndexLoading(true);
+    try {
+      const idx = await fetchStaticMaterialsIndex(catalogUrl);
+      setStaticIndex(idx);
+      setStaticIndexError('');
+      return idx;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '离线索引加载失败';
+      setStaticIndexError(msg);
+      throw err;
+    } finally {
+      setStaticIndexLoading(false);
+    }
+  };
 
   const handleSearch = async (overrideQuery?: string) => {
     const q = (overrideQuery ?? query).trim();
@@ -120,6 +173,16 @@ export function MaterialsPage({
     setSearching(true);
     setTab('search');
     try {
+      if (!canLiveProxy) {
+        const idx = await ensureStaticIndex();
+        const res = searchStaticMaterials(idx, q);
+        setSearchResults({
+          zyxf: { folders: res.zyxf.folders, files: res.zyxf.files },
+          pkxdt: { folders: res.pkxdt.folders, files: res.pkxdt.files },
+        });
+        return;
+      }
+
       const [zyRes, pkRes] = await Promise.allSettled([
         searchMaterials('zyxf', q, 1, proxyUrl),
         searchMaterials('pkxdt', q, 1, proxyUrl),
@@ -134,6 +197,8 @@ export function MaterialsPage({
             ? { folders: pkRes.value.folders, files: pkRes.value.files }
             : { folders: [], files: [], error: pkRes.reason?.message || '检索失败' },
       });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '检索资料失败', 'error');
     } finally {
       setSearching(false);
     }
@@ -145,6 +210,15 @@ export function MaterialsPage({
     setBrowsing(true);
     setBrowseError('');
     try {
+      if (!canLiveProxy) {
+        const idx = await ensureStaticIndex();
+        const res = browseStaticMaterials(idx, targetSource, folderId);
+        setBreadcrumbs(res.breadcrumbs);
+        setFolders(res.folders);
+        setFiles(res.files);
+        return;
+      }
+
       const res = await browseMaterials(targetSource, folderId, 1, proxyUrl);
       setBreadcrumbs(res.breadcrumbs);
       setFolders(res.folders);
@@ -155,6 +229,28 @@ export function MaterialsPage({
       setFiles([]);
     } finally {
       setBrowsing(false);
+    }
+  };
+
+  const handleImportLocalFiles = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    let count = 0;
+    try {
+      for (const file of Array.from(fileList)) {
+        await db.blobs.put({
+          key: `material::${createUuid()}`,
+          kind: 'material_file',
+          filename: file.name,
+          mime_type: file.type || 'application/octet-stream',
+          size: file.size,
+          blob: file,
+          created_at: nowIso(),
+        });
+        count += 1;
+      }
+      showToast(`已导入 ${count} 份资料到本机离线资料夹`, 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '导入本地资料失败', 'error');
     }
   };
 
@@ -229,27 +325,52 @@ export function MaterialsPage({
         </div>
 
         <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            disabled={savingId === key}
-            onClick={() => handleCacheOffline(item)}
-            className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
-          >
-            {savingId === key ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <HardDriveDownload className="h-3.5 w-3.5" />
-            )}
-            离线收藏
-          </button>
-          <button
-            type="button"
-            onClick={() => handleDirectDownload(item)}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <Download className="h-3.5 w-3.5" />
-            直链下载
-          </button>
+          {canLiveProxy && (
+            <button
+              type="button"
+              disabled={savingId === key}
+              onClick={() => handleCacheOffline(item)}
+              className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
+            >
+              {savingId === key ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <HardDriveDownload className="h-3.5 w-3.5" />
+              )}
+              离线收藏
+            </button>
+          )}
+          {!canLiveProxy && item.webUrl && (
+            <a
+              href={item.webUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50/70 px-2.5 py-1 font-medium text-blue-700 hover:bg-blue-100/70"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              打开原站
+            </a>
+          )}
+          {!canLiveProxy && item.downloadUrl ? (
+            <a
+              href={item.downloadUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <Download className="h-3.5 w-3.5" />
+              直链下载
+            </a>
+          ) : (
+            <button
+              type="button"
+              onClick={() => handleDirectDownload(item)}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <Download className="h-3.5 w-3.5" />
+              直链下载
+            </button>
+          )}
         </div>
       </div>
     );
@@ -322,19 +443,45 @@ export function MaterialsPage({
       <section className="space-y-4 rounded-3xl border border-white/80 bg-white/78 p-6 shadow-sm backdrop-blur-xl">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
-              <FolderOpen className="h-4 w-4 text-blue-600" />
-              西交双学辅公开资料库（仲英学辅 + 彭康学导团）
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
+                <FolderOpen className="h-4 w-4 text-blue-600" />
+                西交双学辅公开资料库（仲英学辅 + 彭康学导团）
+              </h2>
+              {!canLiveProxy ? (
+                staticIndex ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700">
+                    <CheckCircle2 className="h-3 w-3" />
+                    免配置离线索引已就绪 · {staticIndex.files.length} 份资料
+                  </span>
+                ) : staticIndexLoading ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-500">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    正在加载离线索引...
+                  </span>
+                ) : staticIndexError ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-700">
+                    离线索引暂不可用，可直达原站或导入本地资料
+                  </span>
+                ) : null
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-medium text-blue-700">
+                  <CheckCircle2 className="h-3 w-3" />
+                  已启用实时直连/代理模式
+                </span>
+              )}
+            </div>
             <p className="mt-0.5 text-xs text-slate-500">
-              只读直连公开学习资料，支持一键离线缓存到本机 IndexedDB 供断网查阅。
+              {canLiveProxy
+                ? '只读直连公开学习资料，支持一键离线缓存到本机 IndexedDB 供断网查阅。'
+                : '开箱即用免代理检索公开学习资料，点击条目可直达原站浏览或下载。'}
             </p>
           </div>
           <div className="flex items-center gap-2">
             <a
               href="https://zyxf.top/"
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
             >
               仲英原站 <ExternalLink className="h-3 w-3" />
@@ -342,48 +489,13 @@ export function MaterialsPage({
             <a
               href="https://v2.pkxdt.cn/"
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
             >
               彭康原站 <ExternalLink className="h-3 w-3" />
             </a>
           </div>
         </div>
-
-        {!proxyUrl && !proxyBannerDismissed && (
-          <div className="flex items-center justify-between gap-2 rounded-2xl bg-stone-100/80 px-3.5 py-2 text-xs text-stone-600">
-            <span className="flex min-w-0 items-center gap-2 truncate">
-              <Globe className="h-3.5 w-3.5 shrink-0 text-stone-500" />
-              <span className="truncate">
-                尚未配置 Cloudflare Worker 代理，直连可能触发跨域拦截
-              </span>
-            </span>
-            <div className="flex shrink-0 items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setActiveView('library')}
-                className="font-semibold text-blue-700 hover:underline"
-              >
-                去配置 →
-              </button>
-              <button
-                type="button"
-                aria-label="关闭代理提示"
-                onClick={() => {
-                  setProxyBannerDismissed(true);
-                  try {
-                    localStorage.setItem(PROXY_BANNER_STORAGE_KEY, '1');
-                  } catch {
-                    // 忽略隐私模式存储限制
-                  }
-                }}
-                className="rounded-full p-1 text-stone-400 transition hover:bg-stone-200/70 hover:text-stone-700"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
-        )}
 
         {/* 搜索框 + 快捷热词 */}
         <div className="flex flex-wrap gap-2">
@@ -491,6 +603,27 @@ export function MaterialsPage({
                   <div className="rounded-xl bg-slate-50 p-6 text-center text-xs text-slate-400">
                     检索中...
                   </div>
+                ) : col.key === 'zyxf' &&
+                  !canLiveProxy &&
+                  col.data.folders.length === 0 &&
+                  col.data.files.length === 0 ? (
+                  <div className="flex flex-col items-start gap-2.5 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-4 text-xs text-slate-600">
+                    <div>
+                      <div className="font-semibold text-slate-800">前往仲英学辅原站检索</div>
+                      <p className="mt-1 leading-relaxed text-slate-500">
+                        仲英学辅（zyxf.top）启用了人机验证保护，未收录于免配置离线索引中；可点击下方按钮直接前往原站检索，或在「课程包 &amp; 设置」配置代理后直连。
+                      </p>
+                    </div>
+                    <a
+                      href="https://zyxf.top/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3 py-1.5 font-semibold text-white transition hover:bg-blue-700"
+                    >
+                      前往仲英学辅原站
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  </div>
                 ) : col.data.error ? (
                   <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
                     {col.data.error}
@@ -540,6 +673,24 @@ export function MaterialsPage({
               <Loader2 className="h-4 w-4 animate-spin" />
               正在拉取目录...
             </div>
+          ) : source === 'zyxf' && !canLiveProxy && folders.length === 0 && files.length === 0 ? (
+            <div className="flex flex-col items-start gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-5 text-xs text-slate-600">
+              <div>
+                <div className="text-sm font-semibold text-slate-800">前往仲英学辅原站浏览</div>
+                <p className="mt-1 leading-relaxed text-slate-500">
+                  仲英学辅（zyxf.top）受人机验证保护，免配置离线索引暂不包含其目录树。请直接打开原站浏览下载，或配置 Cloudflare Worker 代理后启用实时目录浏览。
+                </p>
+              </div>
+              <a
+                href="https://zyxf.top/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 font-semibold text-white transition hover:bg-blue-700"
+              >
+                打开仲英学辅 (zyxf.top)
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            </div>
           ) : browseError ? (
             <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-700">
               {browseError}
@@ -558,13 +709,36 @@ export function MaterialsPage({
 
       {/* Tab 3: 本机离线资料夹 */}
       {tab === 'offline' && (
-        <section className="space-y-2.5 rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
-          <h3 className="text-sm font-bold text-slate-900">
-            本机离线资料夹（断网亦可随时预览与导出）
-          </h3>
+        <section className="space-y-3 rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-slate-900">
+              本机离线资料夹（断网亦可随时预览与导出）
+            </h3>
+            <div>
+              <input
+                ref={localImportInputRef}
+                type="file"
+                multiple
+                accept=".pdf,.md,.txt,.doc,.docx,.ppt,.pptx,.zip,.png,.jpg,.jpeg"
+                className="hidden"
+                onChange={(e) => {
+                  void handleImportLocalFiles(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => localImportInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                导入本地 PDF/资料到本机资料夹
+              </button>
+            </div>
+          </div>
           {offlineMaterials.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-xs text-slate-500">
-              暂无离线缓存的资料。在检索或目录浏览中点击任意文件的「离线收藏」即可存到本机。
+              暂无离线缓存的资料。可点击右上角「导入本地 PDF/资料到本机资料夹」，或在配置代理后点击「离线收藏」存入本机。
             </div>
           ) : (
             <div className="space-y-2">
