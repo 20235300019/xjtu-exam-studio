@@ -9,6 +9,7 @@ import {
 } from '@/core';
 import { AppShell } from '@/components/layout/AppShell';
 import { ErrorBoundary } from '@/components/layout/ErrorBoundary';
+import { PwaInstallSheet } from '@/components/layout/PwaInstallGuideBanner';
 import { PwaUpdatePrompt } from '@/components/layout/PwaUpdatePrompt';
 import { AskAiModal } from '@/components/modals/AskAiModal';
 import { SelectionPopover } from '@/components/modals/SelectionPopover';
@@ -173,8 +174,11 @@ export function App() {
       {/* 当前页专用矢量打印容器（仅在 @media print 时显示） */}
       <PrintPaperOverlay />
 
-      {/* PWA 新版本轻量更新提示 */}
+      {/* PWA 新版本更新公告弹窗 */}
       <PwaUpdatePrompt />
+
+      {/* 全端智能「保存到桌面」底部浮卡 */}
+      <PwaInstallSheet />
     </>
   );
 }

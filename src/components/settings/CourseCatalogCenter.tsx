@@ -16,6 +16,7 @@ import {
   Settings2,
   Sparkles,
 } from 'lucide-react';
+import { openPwaInstallSheet } from '@/core/pwa-install';
 import {
   diffCatalogWithInstalled,
   fetchCourseCatalog,
@@ -285,7 +286,12 @@ export function CourseCatalogCenter({
       setSelectedPackIds(failedIds);
 
       const firstCourseId = result.succeeded[0]?.result.courseId;
+      const wasEmptyLibrary = installedCourses.length === 0;
       onBatchInstalled?.(firstCourseId);
+
+      if (wasEmptyLibrary && result.succeeded.length > 0) {
+        openPwaInstallSheet('first_course');
+      }
 
       if (result.failed.length === 0) {
         showToast(`已成功安装/更新 ${result.succeeded.length} 门课程包`, 'success');

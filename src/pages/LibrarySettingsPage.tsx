@@ -24,8 +24,10 @@ import {
   X,
 } from 'lucide-react';
 import { sortChaptersByOrder, writeCachedThemeMode } from '@/core';
+import { AboutUpdateCard } from '@/components/settings/AboutUpdateCard';
 import { ChapterOrderCalibrator } from '@/components/settings/ChapterOrderCalibrator';
 import { CourseCatalogCenter } from '@/components/settings/CourseCatalogCenter';
+import { APP_VERSION, normalizeVersion } from '@/services/app-updater';
 import {
   AI_NATIVE_PRESETS,
   AI_WEB_PRESETS,
@@ -420,7 +422,7 @@ export function LibrarySettingsPage() {
               color: 'var(--course-accent-fg)',
             }}
           >
-            v2.1.0
+            v{normalizeVersion(APP_VERSION)}
           </span>
           <span className="hidden text-xs text-slate-500 dark:text-slate-400 sm:inline">
             离线优先 · 课程包分离 · AI 划词批改 · 多端 WebDAV 同步
@@ -1397,6 +1399,9 @@ export function LibrarySettingsPage() {
           </div>
         )}
       </section>
+
+      {/* 5. 关于与更新（版本号 / 更新日志 / 项目主页 / 桌面安装 / 检查更新） */}
+      <AboutUpdateCard showToast={showToast} />
 
       {exportModal && (
         <div

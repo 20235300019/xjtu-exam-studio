@@ -13,3 +13,4 @@ export * from './focus-drill';
 export * from './study-analytics';
 export * from './auto-plan-generator';
 export * from './schedule-builder';
+export * from './pwa-install';

@@ -30,6 +30,52 @@
     </script>
   </head>
   <body class="bg-[#F4F6F8] text-slate-900 antialiased selection:bg-blue-200/70 dark:bg-[#0B1120] dark:text-slate-100 dark:selection:bg-blue-500/30">
+    <div
+      id="legacy-webview-guard"
+      role="alert"
+      style="display:none;position:relative;z-index:9999;background:#7c2d12;color:#fff7ed;padding:12px 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;font-size:13px;line-height:1.5;border-bottom:2px solid #fb923c;"
+    >
+      <div style="max-width:960px;margin:0 auto;display:flex;align-items:center;justify-content:center;gap:12px;">
+        <div style="flex:1;text-align:center;">
+          当前内置浏览器内核版本较旧，可能导致界面样式错乱。请点右上角菜单，选择「在系统浏览器 / Chrome / Edge 中打开」以获得完整体验与桌面安装
+        </div>
+        <button
+          id="legacy-webview-guard-close"
+          type="button"
+          aria-label="关闭提示"
+          style="flex-shrink:0;background:rgba(255,255,255,0.16);color:#ffffff;border:1px solid rgba(255,255,255,0.35);border-radius:6px;padding:4px 10px;font-size:12px;font-weight:bold;cursor:pointer;"
+        >
+          关闭
+        </button>
+      </div>
+    </div>
+    <script>
+      (function () {
+        try {
+          var banner = document.getElementById('legacy-webview-guard');
+          var closeBtn = document.getElementById('legacy-webview-guard-close');
+          if (!banner) return;
+          var ua = navigator.userAgent || '';
+          var supportsOklch =
+            typeof window.CSS !== 'undefined' &&
+            typeof window.CSS.supports === 'function' &&
+            window.CSS.supports('color', 'oklch(0.5 0.1 0)');
+          var isBaiduWebview = /baiduboxapp|baidubrowser/i.test(ua);
+          var isWechatOrQQ = /MicroMessenger|QQ\//i.test(ua);
+          var chromeMatch = ua.match(/Chrome\/(\d+)/i);
+          var chromeMajor = chromeMatch ? parseInt(chromeMatch[1], 10) : 0;
+          var isLegacyInApp = isBaiduWebview || (isWechatOrQQ && (!supportsOklch || (chromeMajor > 0 && chromeMajor < 111)));
+          if (!supportsOklch || isLegacyInApp) {
+            banner.style.display = 'block';
+          }
+          if (closeBtn) {
+            closeBtn.onclick = function () {
+              banner.style.display = 'none';
+            };
+          }
+        } catch (e) {}
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
