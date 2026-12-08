@@ -202,6 +202,56 @@ const HEATMAP_LEVEL_OPACITY: Record<0 | 1 | 2 | 3 | 4, number> = {
   4: 1,
 };
 
+const SCHEDULE_ONBOARDING_SKIPPED_KEY = 'xjtu_exam_schedule_onboarding_skipped';
+
+function OnboardingStepBar({ currentStep }: { currentStep: 1 | 2 }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+      <div
+        className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 ${
+          currentStep === 1
+            ? 'bg-blue-600 text-white shadow-2xs'
+            : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+        }`}
+      >
+        {currentStep > 1 ? (
+          <CheckCircle2 className="h-3.5 w-3.5" />
+        ) : (
+          <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-white/20 text-[11px]">
+            1
+          </span>
+        )}
+        <span>① 选择本学期课程</span>
+      </div>
+      <ArrowRight className="h-3.5 w-3.5 text-slate-400" />
+      <div
+        className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 ${
+          currentStep === 2
+            ? 'text-white shadow-2xs'
+            : 'border border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-400'
+        }`}
+        style={
+          currentStep === 2
+            ? {
+                backgroundColor: 'var(--course-accent)',
+                color: 'var(--course-accent-contrast)',
+              }
+            : undefined
+        }
+      >
+        <span
+          className={`inline-flex h-4 w-4 items-center justify-center rounded-full text-[11px] ${
+            currentStep === 2 ? 'bg-white/20' : 'bg-slate-200/80 dark:bg-slate-700'
+          }`}
+        >
+          2
+        </span>
+        <span>② 安排每周复习排班</span>
+      </div>
+    </div>
+  );
+}
+
 export function OverviewPage() {
   const { activeCourseId, setActiveCourseId, setActiveView, jumpToPlan, showToast } = useAppStore();
   const [showDueDrawer, setShowDueDrawer] = useState(false);
@@ -217,6 +267,13 @@ export function OverviewPage() {
   const [hoveredHeatmapDate, setHoveredHeatmapDate] = useState<string | null>(null);
   const [appSettings, setAppSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
   const [importingLocal, setImportingLocal] = useState(false);
+  const [scheduleOnboardingSkipped, setScheduleOnboardingSkipped] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(SCHEDULE_ONBOARDING_SKIPPED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
   const localPackInputRef = useRef<HTMLInputElement | null>(null);
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
@@ -266,7 +323,7 @@ export function OverviewPage() {
     [cid],
     [],
   );
-  const scheduleProfile = useLiveQuery(() => loadScheduleProfile(), [], null);
+  const scheduleProfile = useLiveQuery(() => loadScheduleProfile(), [], undefined);
   const autoPlansForMissingCourses = useLiveQuery(async () => {
     if (courses.length === 0) return [];
     const planCourseIds = new Set(allPlans.map((p) => p.course_id));
@@ -316,6 +373,19 @@ export function OverviewPage() {
     () => buildDailyHeatmap(heatmapAttempts, todayYmd, 14),
     [heatmapAttempts, todayYmd],
   );
+  const effectiveAllPlans = useMemo(
+    () => [...allPlans, ...autoPlansForMissingCourses],
+    [allPlans, autoPlansForMissingCourses],
+  );
+
+  const handleSkipScheduleOnboarding = () => {
+    try {
+      window.localStorage.setItem(SCHEDULE_ONBOARDING_SKIPPED_KEY, '1');
+    } catch {
+      // 忽略本地存储异常
+    }
+    setScheduleOnboardingSkipped(true);
+  };
 
   const handleLoadDemo = async () => {
     const res = await installCoursePack(DEMO_COURSE_PACK);
@@ -350,8 +420,11 @@ export function OverviewPage() {
   if (courses.length === 0) {
     return (
       <div className="mx-auto max-w-5xl space-y-5 py-4 sm:py-6">
-        {/* 欢迎引导头部 */}
+        {/* 欢迎引导头部 + 两步引导进度条 */}
         <section className="rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(15,23,42,0.05)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none sm:p-7">
+          <div className="mb-4">
+            <OnboardingStepBar currentStep={1} />
+          </div>
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-4">
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400">
@@ -359,10 +432,10 @@ export function OverviewPage() {
               </div>
               <div>
                 <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 sm:text-xl">
-                  欢迎使用 XJTU Exam Studio · 挑选本学期课程即可开刷
+                  Step 1 · 挑选本学期课程即可开刷
                 </h2>
                 <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-400 sm:text-sm">
-                  软件采用「空壳程序 + 课程包按需安装 + 本地 IndexedDB 离线刷题」架构。直接从下方选课中心勾选本学期课程并点击安装，安装完成后将自动进入总览。
+                  软件采用「空壳程序 + 课程包按需安装 + 本地 IndexedDB 离线刷题」架构。先从下方选课中心勾选本学期课程并安装，随后即可进入「Step 2 · 安排每周复习排班」。
                 </p>
               </div>
             </div>
@@ -401,7 +474,7 @@ export function OverviewPage() {
                   onClick={() => setActiveView('library')}
                   className="font-semibold text-blue-600 underline-offset-2 hover:underline dark:text-blue-400"
                 >
-                  题库与同步设置
+                  设置与备份
                 </button>
                 」导入备份。
               </p>
@@ -440,12 +513,106 @@ export function OverviewPage() {
     );
   }
 
-  const { doneCount, masteredCount, mistakeCount, finalTotal, finalDone, coveragePct } = stats;
+  if (scheduleProfile === null && !scheduleOnboardingSkipped) {
+    return (
+      <div className="mx-auto max-w-4xl space-y-5 py-4 sm:py-6">
+        <section className="rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(15,23,42,0.05)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none sm:p-7">
+          <div className="mb-4">
+            <OnboardingStepBar currentStep={2} />
+          </div>
+          <div className="flex items-start gap-4">
+            <div
+              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl"
+              style={{
+                backgroundColor: 'var(--course-accent-soft)',
+                color: 'var(--course-accent-fg)',
+              }}
+            >
+              <CalendarDays className="h-6 w-6" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 sm:text-xl">
+                Step 2 · 安排你的每周复习排班
+              </h2>
+              <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-400 sm:text-sm">
+                已安装 {courses.length} 门课程（当前学科：{activeCourse?.name ?? courses[0]?.name}）。选择一种方式生成每周复习计划，或先跳过直接进入总览刷题。
+              </p>
 
-  const effectiveAllPlans = useMemo(
-    () => [...allPlans, ...autoPlansForMissingCourses],
-    [allPlans, autoPlansForMissingCourses],
-  );
+              <div className="mt-5 flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setScheduleEditorTab('smart');
+                    setScheduleEditorOpen(true);
+                  }}
+                  style={{
+                    backgroundColor: 'var(--course-accent)',
+                    color: 'var(--course-accent-contrast)',
+                  }}
+                  className="inline-flex min-h-10 touch-manipulation items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold shadow-2xs transition hover:opacity-90"
+                >
+                  <Wand2 className="h-4 w-4" />
+                  一键智能排班
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setScheduleEditorTab('import');
+                    setScheduleEditorOpen(true);
+                  }}
+                  className="inline-flex min-h-10 touch-manipulation items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                >
+                  <FileUp className="h-4 w-4" />
+                  导入课表（.ics / AI 截图）
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setScheduleEditorTab('free');
+                    setScheduleEditorOpen(true);
+                  }}
+                  className="inline-flex min-h-10 touch-manipulation items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                >
+                  <SlidersHorizontal className="h-4 w-4" />
+                  自由排课
+                </button>
+              </div>
+
+              <div className="mt-4 border-t border-slate-100 pt-4 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={handleSkipScheduleOnboarding}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 transition hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                >
+                  <span>暂不排班，先直接刷题</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {scheduleEditorOpen && (
+          <Suspense fallback={null}>
+            <ScheduleEditorModal
+              open={scheduleEditorOpen}
+              initialTab={scheduleEditorTab}
+              initialProfile={scheduleProfile ?? null}
+              courses={courses}
+              onClose={() => setScheduleEditorOpen(false)}
+              onSaved={() => {
+                setScheduleWeek(null);
+                setFocusedDayKey(null);
+              }}
+              showToast={showToast}
+            />
+          </Suspense>
+        )}
+      </div>
+    );
+  }
+
+  const { doneCount, masteredCount, mistakeCount, finalTotal, finalDone, coveragePct } = stats;
   const effectiveQuestions = filterQuestionsByLearnedChapters(questions, allowedChapterSet);
   const dbCoursePlans = allPlans.filter((p) => p.course_id === cid);
   const coursePlans =
@@ -1468,7 +1635,7 @@ export function OverviewPage() {
           <ScheduleEditorModal
             open={scheduleEditorOpen}
             initialTab={scheduleEditorTab}
-            initialProfile={scheduleProfile}
+            initialProfile={scheduleProfile ?? null}
             courses={courses}
             onClose={() => setScheduleEditorOpen(false)}
             onSaved={() => {

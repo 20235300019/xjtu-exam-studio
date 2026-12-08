@@ -527,6 +527,227 @@ export function LibrarySettingsPage() {
         showToast={showToast}
       />
 
+      {/* 0.6 周排班 & 导入课表（独立轻量快捷入口，主入口在复习总览首页） */}
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-white px-6 py-4 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none">
+        <div className="flex items-center gap-2.5">
+          <CalendarDays className="h-4 w-4 shrink-0" style={{ color: 'var(--course-accent-fg)' }} />
+          <div>
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+              周排班 &amp; 导入课表
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {scheduleProfile
+                ? `当前方案：${scheduleProfile.name}（主入口位于「复习总览 & 排班」首页）`
+                : '尚未设置周排班，可一键智能排班或导入高校 .ics / AI 截图课表。'}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setScheduleEditorOpen(true)}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+        >
+          <CalendarDays className="h-3.5 w-3.5" style={{ color: 'var(--course-accent-fg)' }} />
+          {scheduleProfile ? '调整周排班' : '立即排班 / 导入课表'}
+        </button>
+      </section>
+
+      {/* 0.7 学习进度与章节校准（已学门控 / 章节顺序 / 自定义题量） */}
+      <section className="rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+              <SlidersHorizontal className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+              学习进度与章节校准（已学门控 / 章节顺序 / 自定义题量）
+            </h3>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              默认全章节开放、开箱即刷；可按课程独立开启「已学进度门控」、校准教材章节顺序或设定「自定义档」默认题量。
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowV2Switches((v) => !v)}
+            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+          >
+            {showV2Switches ? (
+              <>
+                收起 <ChevronUp className="h-3.5 w-3.5" />
+              </>
+            ) : (
+              <>
+                展开配置 <ChevronDown className="h-3.5 w-3.5" />
+              </>
+            )}
+          </button>
+        </div>
+
+        {showV2Switches && (
+          <div className="mt-4 space-y-4 border-t border-slate-100 pt-4 dark:border-slate-800">
+            {courses.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
+                请先导入至少一个课程包，再配置课程级进度门控与题量偏好。
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    <span>配置课程：</span>
+                    <select
+                      value={targetV2CourseId}
+                      onChange={(e) => setV2CourseId(e.target.value)}
+                      className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    >
+                      {courses.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    <span>自定义档默认题量：</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={60}
+                      value={targetCoursePrefs.custom_tier_count}
+                      onChange={(e) => {
+                        const val = Math.max(1, Math.min(60, Number(e.target.value) || 10));
+                        void updateCourseStudyPrefs(targetV2CourseId, { custom_tier_count: val });
+                      }}
+                      className="w-16 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-center text-xs font-bold dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    />
+                    <span className="font-normal text-slate-500 dark:text-slate-400">题</span>
+                  </label>
+                </div>
+
+                <div className="space-y-3 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/50">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                        已学进度门控（仅刷已学章节）
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        开启后，每日排班、分类题库与智能组卷将统一过滤未勾选章节。
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextEnabled = !targetCoursePrefs.progress_gate_enabled;
+                        const hasLearned = targetCoursePrefs.learned_chapters.length > 0;
+                        const defaultLearned =
+                          nextEnabled && !hasLearned && orderedTargetChapters.length > 0
+                            ? orderedTargetChapters
+                                .slice(0, Math.max(1, Math.ceil(orderedTargetChapters.length / 2)))
+                                .map((ch) => ch.chapter_no)
+                            : targetCoursePrefs.learned_chapters;
+                        void updateCourseStudyPrefs(targetV2CourseId, {
+                          progress_gate_enabled: nextEnabled,
+                          learned_chapters: defaultLearned,
+                        });
+                      }}
+                      className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                        targetCoursePrefs.progress_gate_enabled
+                          ? 'bg-blue-600 text-white shadow-2xs'
+                          : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      {targetCoursePrefs.progress_gate_enabled ? '已开启（点击关闭）' : '已关闭（点击开启）'}
+                    </button>
+                  </div>
+
+                  {targetCoursePrefs.progress_gate_enabled && (
+                    <div className="space-y-2 border-t border-slate-200/70 pt-3 dark:border-slate-700">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <span className="font-semibold text-slate-700 dark:text-slate-200">
+                          已学章节（{targetCoursePrefs.learned_chapters.length} / {targetCourseChapters.length}）：
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void updateCourseStudyPrefs(targetV2CourseId, {
+                                learned_chapters: orderedTargetChapters.map((c) => c.chapter_no),
+                              })
+                            }
+                            className="rounded-lg border border-slate-200 bg-white px-2 py-1 font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                          >
+                            全选
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void updateCourseStudyPrefs(targetV2CourseId, {
+                                learned_chapters: orderedTargetChapters
+                                  .slice(0, Math.max(1, Math.ceil(orderedTargetChapters.length / 2)))
+                                  .map((c) => c.chapter_no),
+                              })
+                            }
+                            className="rounded-lg border border-slate-200 bg-white px-2 py-1 font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                          >
+                            仅选前一半
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void updateCourseStudyPrefs(targetV2CourseId, {
+                                learned_chapters: [],
+                              })
+                            }
+                            className="rounded-lg border border-slate-200 bg-white px-2 py-1 font-medium text-rose-600 hover:bg-rose-50 dark:border-slate-700 dark:bg-slate-800 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                          >
+                            清空
+                          </button>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {orderedTargetChapters.map((ch) => {
+                          const checked = targetCoursePrefs.learned_chapters.includes(ch.chapter_no);
+                          return (
+                            <button
+                              key={ch.key}
+                              type="button"
+                              onClick={() => {
+                                const next = checked
+                                  ? targetCoursePrefs.learned_chapters.filter(
+                                      (n) => n !== ch.chapter_no,
+                                    )
+                                  : [...targetCoursePrefs.learned_chapters, ch.chapter_no].sort(
+                                      (a, b) => a - b,
+                                    );
+                                void updateCourseStudyPrefs(targetV2CourseId, {
+                                  learned_chapters: next,
+                                });
+                              }}
+                              className={`rounded-xl border px-2.5 py-1 text-xs font-medium transition ${
+                                checked
+                                  ? 'border-blue-600 bg-blue-600 text-white'
+                                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                              }`}
+                            >
+                              {checked ? '✓ ' : ''}第{ch.chapter_no}章 · {ch.title}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <ChapterOrderCalibrator
+                  courseId={targetV2CourseId}
+                  courseName={targetCourseName}
+                  chapters={targetCourseChapters}
+                  chapterOrder={targetCoursePrefs.chapter_order}
+                />
+              </>
+            )}
+          </div>
+        )}
+      </section>
+
       {/* 1. 课程包管理（本地多选 + URL 订阅） */}
       <section className="rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1137,212 +1358,6 @@ export function LibrarySettingsPage() {
                 保存并立即双向云同步
               </button>
             </div>
-          </div>
-        )}
-      </section>
-
-      {/* 3.5 v2.0 扩展能力开关（合理默认 · 按需开启） */}
-      <section className="rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
-              <SlidersHorizontal className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-              v2.0 扩展能力开关（合理默认 · 按需开启）
-            </h3>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              默认全章节开放、开箱即刷；可按课程独立开启「已学进度门控」、校准教材章节顺序或设定「自定义档」默认题量。
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setScheduleEditorOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-            >
-              <CalendarDays className="h-3.5 w-3.5" style={{ color: 'var(--course-accent-fg)' }} />
-              周排班 &amp; 导入课表
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowV2Switches((v) => !v)}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-            >
-              {showV2Switches ? (
-                <>
-                  收起 <ChevronUp className="h-3.5 w-3.5" />
-                </>
-              ) : (
-                <>
-                  展开配置 <ChevronDown className="h-3.5 w-3.5" />
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-
-        {showV2Switches && (
-          <div className="mt-4 space-y-4 border-t border-slate-100 pt-4">
-            {courses.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
-                请先导入至少一个课程包，再配置课程级进度门控与题量偏好。
-              </div>
-            ) : (
-              <>
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
-                    <span>配置课程：</span>
-                    <select
-                      value={targetV2CourseId}
-                      onChange={(e) => setV2CourseId(e.target.value)}
-                      className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-900"
-                    >
-                      {courses.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
-                    <span>自定义档默认题量：</span>
-                    <input
-                      type="number"
-                      min={1}
-                      max={60}
-                      value={targetCoursePrefs.custom_tier_count}
-                      onChange={(e) => {
-                        const val = Math.max(1, Math.min(60, Number(e.target.value) || 10));
-                        void updateCourseStudyPrefs(targetV2CourseId, { custom_tier_count: val });
-                      }}
-                      className="w-16 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-center text-xs font-bold"
-                    />
-                    <span className="font-normal text-slate-500">题</span>
-                  </label>
-                </div>
-
-                <div className="space-y-3 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <div className="text-xs font-bold text-slate-900">
-                        已学进度门控（仅刷已学章节）
-                      </div>
-                      <div className="mt-0.5 text-[11px] text-slate-500">
-                        开启后，每日排班、分类题库与智能组卷将统一过滤未勾选章节。
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const nextEnabled = !targetCoursePrefs.progress_gate_enabled;
-                        const hasLearned = targetCoursePrefs.learned_chapters.length > 0;
-                        const defaultLearned =
-                          nextEnabled && !hasLearned && orderedTargetChapters.length > 0
-                            ? orderedTargetChapters
-                                .slice(0, Math.max(1, Math.ceil(orderedTargetChapters.length / 2)))
-                                .map((ch) => ch.chapter_no)
-                            : targetCoursePrefs.learned_chapters;
-                        void updateCourseStudyPrefs(targetV2CourseId, {
-                          progress_gate_enabled: nextEnabled,
-                          learned_chapters: defaultLearned,
-                        });
-                      }}
-                      className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-                        targetCoursePrefs.progress_gate_enabled
-                          ? 'bg-blue-600 text-white shadow-2xs'
-                          : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
-                      }`}
-                    >
-                      {targetCoursePrefs.progress_gate_enabled ? '已开启（点击关闭）' : '已关闭（点击开启）'}
-                    </button>
-                  </div>
-
-                  {targetCoursePrefs.progress_gate_enabled && (
-                    <div className="space-y-2 border-t border-slate-200/70 pt-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                        <span className="font-semibold text-slate-700">
-                          已学章节（{targetCoursePrefs.learned_chapters.length} / {targetCourseChapters.length}）：
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void updateCourseStudyPrefs(targetV2CourseId, {
-                                learned_chapters: orderedTargetChapters.map((c) => c.chapter_no),
-                              })
-                            }
-                            className="rounded-lg border border-slate-200 bg-white px-2 py-1 font-medium text-slate-700 hover:bg-slate-100"
-                          >
-                            全选
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void updateCourseStudyPrefs(targetV2CourseId, {
-                                learned_chapters: orderedTargetChapters
-                                  .slice(0, Math.max(1, Math.ceil(orderedTargetChapters.length / 2)))
-                                  .map((c) => c.chapter_no),
-                              })
-                            }
-                            className="rounded-lg border border-slate-200 bg-white px-2 py-1 font-medium text-slate-700 hover:bg-slate-100"
-                          >
-                            仅选前一半
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void updateCourseStudyPrefs(targetV2CourseId, {
-                                learned_chapters: [],
-                              })
-                            }
-                            className="rounded-lg border border-slate-200 bg-white px-2 py-1 font-medium text-rose-600 hover:bg-rose-50"
-                          >
-                            清空
-                          </button>
-                        </div>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {orderedTargetChapters.map((ch) => {
-                          const checked = targetCoursePrefs.learned_chapters.includes(ch.chapter_no);
-                          return (
-                            <button
-                              key={ch.key}
-                              type="button"
-                              onClick={() => {
-                                const next = checked
-                                  ? targetCoursePrefs.learned_chapters.filter(
-                                      (n) => n !== ch.chapter_no,
-                                    )
-                                  : [...targetCoursePrefs.learned_chapters, ch.chapter_no].sort(
-                                      (a, b) => a - b,
-                                    );
-                                void updateCourseStudyPrefs(targetV2CourseId, {
-                                  learned_chapters: next,
-                                });
-                              }}
-                              className={`rounded-xl border px-2.5 py-1 text-xs font-medium transition ${
-                                checked
-                                  ? 'border-blue-600 bg-blue-600 text-white'
-                                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
-                              }`}
-                            >
-                              {checked ? '✓ ' : ''}第{ch.chapter_no}章 · {ch.title}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <ChapterOrderCalibrator
-                  courseId={targetV2CourseId}
-                  courseName={targetCourseName}
-                  chapters={targetCourseChapters}
-                  chapterOrder={targetCoursePrefs.chapter_order}
-                />
-              </>
-            )}
           </div>
         )}
       </section>
