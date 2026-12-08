@@ -9,7 +9,13 @@ import {
 } from '@/services/catalog-client';
 import { DEMO_COURSE_PACK } from '@/services/demo-pack';
 import * as storage from '@/storage';
-import { CourseCatalogSchema, type CatalogPackEntry, type InstalledCourseRecord } from '@/types';
+import {
+  CourseCatalogSchema,
+  DEFAULT_APP_SETTINGS,
+  DEFAULT_CATALOG_URL,
+  type CatalogPackEntry,
+  type InstalledCourseRecord,
+} from '@/types';
 
 function makeMinimalExamhubZip(version = '2026.12.2'): Uint8Array {
   const manifest = {
@@ -282,5 +288,47 @@ describe('选课中心 catalog-client 服务单测', () => {
     expect(phases).toContain('2/2:error');
 
     installSpy.mockRestore();
+  });
+
+  it('预置默认 DEFAULT_CATALOG_URL 并在历史设置缺失或为空时自动回填', async () => {
+    expect(DEFAULT_CATALOG_URL).toMatch(/^https?:\/\//);
+    expect(DEFAULT_APP_SETTINGS.catalog_url).toBe(DEFAULT_CATALOG_URL);
+
+    const getSpy = vi.spyOn(storage.db.kv_settings, 'get');
+
+    // 1. 全新设备无历史记录
+    getSpy.mockResolvedValueOnce(undefined);
+    const fresh = await storage.loadAppSettings();
+    expect(fresh.catalog_url).toBe(DEFAULT_CATALOG_URL);
+
+    // 2. 老设备升级：旧记录中 catalog_url 为空字符串或缺失
+    getSpy.mockResolvedValueOnce({
+      key: 'app_settings',
+      value: { theme_mode: 'dark', catalog_url: '' },
+      updated_at: '2026-11-01T00:00:00.000Z',
+    });
+    const legacyEmpty = await storage.loadAppSettings();
+    expect(legacyEmpty.catalog_url).toBe(DEFAULT_CATALOG_URL);
+    expect(legacyEmpty.theme_mode).toBe('dark');
+
+    getSpy.mockResolvedValueOnce({
+      key: 'app_settings',
+      value: { theme_mode: 'light' },
+      updated_at: '2026-11-01T00:00:00.000Z',
+    });
+    const legacyMissing = await storage.loadAppSettings();
+    expect(legacyMissing.catalog_url).toBe(DEFAULT_CATALOG_URL);
+
+    // 3. 已配置自定义源时保留自定义地址
+    const customUrl = 'https://mirror.example.edu.cn/catalog.json';
+    getSpy.mockResolvedValueOnce({
+      key: 'app_settings',
+      value: { theme_mode: 'system', catalog_url: customUrl },
+      updated_at: '2026-12-01T00:00:00.000Z',
+    });
+    const customized = await storage.loadAppSettings();
+    expect(customized.catalog_url).toBe(customUrl);
+
+    getSpy.mockRestore();
   });
 });

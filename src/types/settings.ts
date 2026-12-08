@@ -1,6 +1,10 @@
 export type AiLaunchMode = 'web' | 'ios_shortcut' | 'native_scheme';
 export type ThemeMode = 'light' | 'dark' | 'system';
 
+export const DEFAULT_CATALOG_URL =
+  (import.meta.env.VITE_DEFAULT_CATALOG_URL as string | undefined)?.trim() ||
+  'https://20235300019.github.io/xjtu-exam-packs-site/catalog.json';
+
 export interface AppSettings {
   theme_mode: ThemeMode;
   gemini_app_url: string;
@@ -29,7 +33,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   ai_shortcut_name: '',
   ai_native_uri: '',
   materials_proxy_url: '',
-  catalog_url: '',
+  catalog_url: DEFAULT_CATALOG_URL,
   webdav_url: 'https://dav.jianguoyun.com/dav/',
   webdav_username: '',
   webdav_password: '',

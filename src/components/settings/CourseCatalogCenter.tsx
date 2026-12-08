@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowUpCircle,
@@ -11,7 +11,9 @@ import {
   Globe,
   Loader2,
   RefreshCw,
+  RotateCcw,
   Search,
+  Settings2,
   Sparkles,
 } from 'lucide-react';
 import {
@@ -22,7 +24,12 @@ import {
   type BatchInstallResult,
   type CatalogPackWithStatus,
 } from '@/services/catalog-client';
-import type { CourseCatalog, InstalledCourseRecord } from '@/types';
+import {
+  DEFAULT_CATALOG_URL,
+  type CatalogPackEntry,
+  type CourseCatalog,
+  type InstalledCourseRecord,
+} from '@/types';
 
 interface CourseCatalogCenterProps {
   catalogUrl: string;
@@ -31,12 +38,25 @@ interface CourseCatalogCenterProps {
   onSaveCatalogUrl: (nextUrl: string) => Promise<void>;
   onBatchInstalled?: (firstCourseId?: string) => void;
   showToast: (message: string, tone?: 'info' | 'success' | 'error') => void;
+  hideCollapseToggle?: boolean;
 }
 
 function formatSizeKb(sizeBytes: number): string {
   if (!sizeBytes || sizeBytes <= 0) return '未知大小';
   if (sizeBytes < 1024) return `${sizeBytes} B`;
   return `${(sizeBytes / 1024).toFixed(1)} KB`;
+}
+
+function formatCatalogSourceLabel(url: string): string {
+  const trimmed = url.trim();
+  if (!trimmed) return '未配置在线目录';
+  if (trimmed === DEFAULT_CATALOG_URL) return 'XJTU 默认在线题库源';
+  try {
+    const parsed = new URL(trimmed);
+    return `自定义源 (${parsed.host})`;
+  } catch {
+    return '自定义在线目录源';
+  }
 }
 
 export function CourseCatalogCenter({
@@ -46,8 +66,10 @@ export function CourseCatalogCenter({
   onSaveCatalogUrl,
   onBatchInstalled,
   showToast,
+  hideCollapseToggle = false,
 }: CourseCatalogCenterProps) {
   const [collapsed, setCollapsed] = useState(false);
+  const [showSourceEditor, setShowSourceEditor] = useState(false);
   const [urlInput, setUrlInput] = useState(catalogUrl);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -58,21 +80,27 @@ export function CourseCatalogCenter({
   const [installing, setInstalling] = useState(false);
   const [installProgress, setInstallProgress] = useState<BatchInstallProgress | null>(null);
   const [lastBatchResult, setLastBatchResult] = useState<BatchInstallResult | null>(null);
+  const lastFetchedKeyRef = useRef<string>('');
 
   useEffect(() => {
     setUrlInput(catalogUrl);
   }, [catalogUrl]);
 
-  // 若已保存 catalogUrl，首次进入设置页时静默自动拉取一次（失败不弹窗打扰）
+  // 当存在有效 catalog_url 且面板展开时，自动拉取一次目录（断网/失败温和降级，不弹窗阻塞）
   useEffect(() => {
+    if (collapsed) return;
     const trimmed = catalogUrl.trim();
     if (!trimmed) return;
+    const fetchKey = `${trimmed}||${proxyUrl ?? ''}`;
+    if (lastFetchedKeyRef.current === fetchKey) return;
+
     let cancelled = false;
     setLoading(true);
     setLoadError(null);
     fetchCourseCatalog(trimmed, 10000, { proxyUrl })
       .then((data) => {
         if (cancelled) return;
+        lastFetchedKeyRef.current = fetchKey;
         setCatalog(data);
       })
       .catch((err) => {
@@ -85,17 +113,17 @@ export function CourseCatalogCenter({
     return () => {
       cancelled = true;
     };
-  }, [catalogUrl, proxyUrl]);
+  }, [collapsed, catalogUrl, proxyUrl]);
 
-  const handleRefreshCatalog = async () => {
-    const cleanUrl = urlInput.trim();
-    if (cleanUrl !== catalogUrl.trim()) {
-      await onSaveCatalogUrl(cleanUrl);
-    }
+  const fetchCatalogByUrl = async (targetUrl: string, silentIfEmpty = false) => {
+    const cleanUrl = targetUrl.trim();
     if (!cleanUrl) {
       setCatalog(null);
       setLoadError(null);
-      showToast('已清空在线目录地址（不影响本地 .examhub 导入）', 'info');
+      lastFetchedKeyRef.current = '';
+      if (!silentIfEmpty) {
+        showToast('已清空在线目录地址（不影响本地 .examhub 导入）', 'info');
+      }
       return;
     }
     setLoading(true);
@@ -103,6 +131,7 @@ export function CourseCatalogCenter({
     setLastBatchResult(null);
     try {
       const data = await fetchCourseCatalog(cleanUrl, 10000, { proxyUrl });
+      lastFetchedKeyRef.current = `${cleanUrl}||${proxyUrl ?? ''}`;
       setCatalog(data);
       showToast(`已刷新选课中心目录（共 ${data.packs.length} 门课程）`, 'success');
     } catch (err) {
@@ -112,6 +141,22 @@ export function CourseCatalogCenter({
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleRefreshCatalog = async () => {
+    const cleanUrl = urlInput.trim();
+    if (cleanUrl !== catalogUrl.trim()) {
+      await onSaveCatalogUrl(cleanUrl);
+    }
+    await fetchCatalogByUrl(cleanUrl);
+  };
+
+  const handleRestoreDefaultSource = async () => {
+    setUrlInput(DEFAULT_CATALOG_URL);
+    if (catalogUrl.trim() !== DEFAULT_CATALOG_URL) {
+      await onSaveCatalogUrl(DEFAULT_CATALOG_URL);
+    }
+    await fetchCatalogByUrl(DEFAULT_CATALOG_URL);
   };
 
   const itemsWithStatus: CatalogPackWithStatus[] = useMemo(() => {
@@ -161,10 +206,11 @@ export function CourseCatalogCenter({
     });
   }, [itemsWithStatus, activeCategory, searchQuery]);
 
-  const upgradableCount = useMemo(
-    () => itemsWithStatus.filter((i) => i.status === 'upgradable').length,
+  const upgradableItems = useMemo(
+    () => itemsWithStatus.filter((i) => i.status === 'upgradable'),
     [itemsWithStatus],
   );
+  const upgradableCount = upgradableItems.length;
 
   const selectedItems = useMemo(
     () => itemsWithStatus.filter((i) => selectedPackIds.has(i.pack.pack_id)),
@@ -214,8 +260,8 @@ export function CourseCatalogCenter({
     setSelectedPackIds(new Set());
   };
 
-  const handleBatchInstall = async () => {
-    if (selectedItems.length === 0 || installing) return;
+  const runBatchInstall = async (packsToInstall: CatalogPackEntry[]) => {
+    if (packsToInstall.length === 0 || installing) return;
     const effectiveUrl = urlInput.trim() || catalogUrl.trim();
     if (!effectiveUrl) {
       showToast('请先填写有效的课程目录地址', 'info');
@@ -228,7 +274,7 @@ export function CourseCatalogCenter({
     try {
       const result = await installCatalogPacks(
         effectiveUrl,
-        selectedItems.map((i) => i.pack),
+        packsToInstall,
         (progress) => setInstallProgress(progress),
         { proxyUrl },
       );
@@ -256,6 +302,17 @@ export function CourseCatalogCenter({
     }
   };
 
+  const handleBatchInstall = async () => {
+    await runBatchInstall(selectedItems.map((i) => i.pack));
+  };
+
+  const handleUpgradeAll = async () => {
+    if (upgradableItems.length === 0 || installing) return;
+    const upgradablePacks = upgradableItems.map((i) => i.pack);
+    setSelectedPackIds(new Set(upgradablePacks.map((p) => p.pack_id)));
+    await runBatchInstall(upgradablePacks);
+  };
+
   return (
     <section
       id="course-catalog-center"
@@ -278,56 +335,107 @@ export function CourseCatalogCenter({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setCollapsed((v) => !v)}
-          className="inline-flex min-h-9 touch-manipulation items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-        >
-          {collapsed ? (
-            <>
-              展开选课中心 <ChevronDown className="h-3.5 w-3.5" />
-            </>
-          ) : (
-            <>
-              收起 <ChevronUp className="h-3.5 w-3.5" />
-            </>
-          )}
-        </button>
+        {!hideCollapseToggle && (
+          <button
+            type="button"
+            onClick={() => setCollapsed((v) => !v)}
+            className="inline-flex min-h-9 touch-manipulation items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+          >
+            {collapsed ? (
+              <>
+                展开选课中心 <ChevronDown className="h-3.5 w-3.5" />
+              </>
+            ) : (
+              <>
+                收起 <ChevronUp className="h-3.5 w-3.5" />
+              </>
+            )}
+          </button>
+        )}
       </div>
 
       {!collapsed && (
         <div className="mt-4 space-y-4">
-          {/* 顶部 catalog_url 配置与刷新栏 */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative min-w-56 flex-1">
-              <Globe className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-              <input
-                type="url"
-                value={urlInput}
-                onChange={(e) => setUrlInput(e.target.value)}
-                disabled={loading || installing}
-                placeholder="填写在线 catalog.json 索引地址（如 GitHub Pages / R2 / 本地静态服务）"
-                className="min-h-10 w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pr-3 pl-8 text-xs text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:bg-slate-900"
-              />
-            </div>
-            <button
-              type="button"
-              disabled={loading || installing}
-              onClick={handleRefreshCatalog}
-              style={{
-                backgroundColor: 'var(--course-accent)',
-                color: 'var(--course-accent-contrast)',
-              }}
-              className="inline-flex min-h-10 touch-manipulation items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition hover:opacity-90 disabled:opacity-50"
-            >
-              {loading ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <RefreshCw className="h-3.5 w-3.5" />
+          {/* 顶部题库源状态栏（默认弱化/折叠原始 URL 输入框，突出选课体验） */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/75 bg-slate-50/70 px-3.5 py-2 dark:border-slate-800 dark:bg-slate-800/50">
+            <div className="flex min-w-0 items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+              <Globe className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+              <span className="truncate font-medium">{formatCatalogSourceLabel(catalogUrl)}</span>
+              {loading && (
+                <span className="inline-flex items-center gap-1 text-[11px] text-blue-600 dark:text-blue-400">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  同步中...
+                </span>
               )}
-              {loading ? '正在拉取...' : '刷新目录'}
-            </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={loading || installing}
+                onClick={() => fetchCatalogByUrl(catalogUrl || urlInput)}
+                className="inline-flex min-h-8 touch-manipulation items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
+                刷新目录
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowSourceEditor((v) => !v)}
+                className="inline-flex min-h-8 touch-manipulation items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                <Settings2 className="h-3 w-3" />
+                {showSourceEditor ? '收起地址设置' : '自定义源 / 更换地址'}
+              </button>
+            </div>
           </div>
+
+          {showSourceEditor && (
+            <div className="space-y-2 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative min-w-56 flex-1">
+                  <Globe className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="url"
+                    value={urlInput}
+                    onChange={(e) => setUrlInput(e.target.value)}
+                    disabled={loading || installing}
+                    placeholder="填写在线 catalog.json 索引地址（如 GitHub Pages / R2 / 本地静态服务）"
+                    className="min-h-9 w-full rounded-xl border border-slate-200 bg-white py-1.5 pr-3 pl-8 text-xs text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <button
+                  type="button"
+                  disabled={loading || installing}
+                  onClick={handleRefreshCatalog}
+                  style={{
+                    backgroundColor: 'var(--course-accent)',
+                    color: 'var(--course-accent-contrast)',
+                  }}
+                  className="inline-flex min-h-9 touch-manipulation items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition hover:opacity-90 disabled:opacity-50"
+                >
+                  {loading ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  )}
+                  应用并刷新
+                </button>
+                <button
+                  type="button"
+                  disabled={loading || installing || catalogUrl.trim() === DEFAULT_CATALOG_URL}
+                  onClick={handleRestoreDefaultSource}
+                  className="inline-flex min-h-9 touch-manipulation items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-45 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  恢复默认 XJTU 题库源
+                </button>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                可随时切换为班级/个人托管的 <code className="font-mono">catalog.json</code> 地址；清空并应用可恢复纯本地模式。
+              </p>
+            </div>
+          )}
 
           {/* 未配置目录的温和离线引导 */}
           {!urlInput.trim() && !catalog && !loading && (
@@ -346,15 +454,50 @@ export function CourseCatalogCenter({
 
           {/* 离线或拉取失败的温和提示 */}
           {loadError && !loading && (
-            <div className="flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-xs text-amber-900">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+            <div className="flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-xs text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
               <div className="space-y-1">
                 <div className="font-semibold">暂未获取到在线课程目录：{loadError}</div>
-                <div className="text-amber-800/90">
+                <div className="text-amber-800/90 dark:text-amber-300/90">
                   离线状态或索引地址暂不可达时，不影响已安装的本地题库与下方本地{' '}
                   <code className="font-mono">.examhub</code> 文件导入功能。
                 </div>
               </div>
+            </div>
+          )}
+
+          {/* 发现可升级课程时的醒目提示条 */}
+          {catalog && upgradableItems.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 dark:border-amber-800/70 dark:bg-amber-950/45">
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900 dark:text-amber-200">
+                  <ArrowUpCircle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                  <span>发现 {upgradableItems.length} 门课程有新版，一键无损升级</span>
+                </div>
+                <p className="truncate text-[11px] text-amber-800/90 dark:text-amber-300/90">
+                  {upgradableItems
+                    .slice(0, 3)
+                    .map(
+                      (i) =>
+                        `${i.pack.course.short_name || i.pack.course.name} v${i.localVersion} → v${i.pack.version}`,
+                    )
+                    .join(' · ')}
+                  {upgradableItems.length > 3 ? ` 等 ${upgradableItems.length} 门` : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={installing || loading}
+                onClick={handleUpgradeAll}
+                className="inline-flex min-h-9 shrink-0 touch-manipulation items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-amber-700 disabled:opacity-50"
+              >
+                {installing ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <ArrowUpCircle className="h-3.5 w-3.5" />
+                )}
+                一键无损升级
+              </button>
             </div>
           )}
 
@@ -370,7 +513,7 @@ export function CourseCatalogCenter({
                     className={`min-h-8 touch-manipulation rounded-full border px-3 py-1 text-xs font-semibold transition ${
                       activeCategory === 'ALL'
                         ? 'border-blue-600 bg-blue-600 text-white'
-                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
                     }`}
                   >
                     全部 ({itemsWithStatus.length})
@@ -383,7 +526,7 @@ export function CourseCatalogCenter({
                       className={`min-h-8 touch-manipulation rounded-full border px-3 py-1 text-xs font-semibold transition ${
                         activeCategory === cat.name
                           ? 'border-blue-600 bg-blue-600 text-white'
-                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
                       }`}
                     >
                       {cat.name} ({cat.count})
@@ -404,13 +547,13 @@ export function CourseCatalogCenter({
               </div>
 
               {/* 快捷勾选预设 */}
-              <div className="flex flex-wrap items-center gap-2 border-y border-slate-100 py-2.5">
-                <span className="text-[11px] font-medium text-slate-500">快捷预设：</span>
+              <div className="flex flex-wrap items-center gap-2 border-y border-slate-100 py-2.5 dark:border-slate-800">
+                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">快捷预设：</span>
                 <button
                   type="button"
                   disabled={installing}
                   onClick={handleSelectPublicFoundation}
-                  className="min-h-8 touch-manipulation rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                  className="min-h-8 touch-manipulation rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                 >
                   公共基础全选
                 </button>
@@ -418,7 +561,7 @@ export function CourseCatalogCenter({
                   type="button"
                   disabled={installing || upgradableCount === 0}
                   onClick={handleSelectUpgradable}
-                  className="min-h-8 touch-manipulation rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50"
+                  className="min-h-8 touch-manipulation rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-300 dark:hover:bg-amber-950/70"
                 >
                   仅选可升级课程 ({upgradableCount})
                 </button>
@@ -426,7 +569,7 @@ export function CourseCatalogCenter({
                   type="button"
                   disabled={installing || selectedPackIds.size === 0}
                   onClick={handleClearSelection}
-                  className="min-h-8 touch-manipulation rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-500 hover:bg-slate-50 disabled:opacity-40"
+                  className="min-h-8 touch-manipulation rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-500 hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
                 >
                   清空选择
                 </button>
@@ -439,7 +582,7 @@ export function CourseCatalogCenter({
 
               {/* 课程卡片网格 */}
               {filteredItems.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-500">
+                <div className="rounded-2xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
                   没有找到符合条件的课程包，请尝试切换分类或清空搜索关键词。
                 </div>
               ) : (
@@ -541,8 +684,8 @@ export function CourseCatalogCenter({
                 <div
                   className={`rounded-2xl border px-4 py-3 text-xs ${
                     lastBatchResult.failed.length === 0
-                      ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
-                      : 'border-amber-200 bg-amber-50/80 text-amber-900'
+                      ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-200'
+                      : 'border-amber-200 bg-amber-50/80 text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200'
                   }`}
                 >
                   <div className="font-semibold">
@@ -551,7 +694,7 @@ export function CourseCatalogCenter({
                       `，失败 ${lastBatchResult.failed.length} 门`}
                   </div>
                   {lastBatchResult.failed.length > 0 && (
-                    <ul className="mt-1.5 list-inside list-disc space-y-0.5 text-[11px] text-amber-800">
+                    <ul className="mt-1.5 list-inside list-disc space-y-0.5 text-[11px] text-amber-800 dark:text-amber-300">
                       {lastBatchResult.failed.map((item) => (
                         <li key={item.pack.pack_id}>
                           《{item.pack.course.name}》：{item.error}
@@ -568,7 +711,7 @@ export function CourseCatalogCenter({
                   <div className="min-w-0 flex-1">
                     {installing && installProgress ? (
                       <div className="space-y-1.5">
-                        <div className="flex items-center gap-2 text-xs font-semibold text-blue-800">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-blue-800 dark:text-blue-300">
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
                           <span className="truncate">
                             正在拉取 {installProgress.current}/{installProgress.total}：《
@@ -580,7 +723,7 @@ export function CourseCatalogCenter({
                                 : ''}
                           </span>
                         </div>
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-blue-100">
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-blue-100 dark:bg-blue-950">
                           <div
                             className="h-full rounded-full bg-blue-600 transition-all duration-300"
                             style={{
@@ -592,9 +735,9 @@ export function CourseCatalogCenter({
                         </div>
                       </div>
                     ) : (
-                      <div className="text-xs text-slate-700">
-                        已选 <strong className="text-blue-700">{selectedItems.length}</strong> 门课程
-                        <span className="ml-2 font-mono text-[11px] text-slate-500">
+                      <div className="text-xs text-slate-700 dark:text-slate-200">
+                        已选 <strong className="text-blue-700 dark:text-blue-400">{selectedItems.length}</strong> 门课程
+                        <span className="ml-2 font-mono text-[11px] text-slate-500 dark:text-slate-400">
                           预计 {formatSizeKb(selectedTotalBytes)}
                         </span>
                       </div>

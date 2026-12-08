@@ -409,7 +409,7 @@ export function LibrarySettingsPage() {
               color: 'var(--course-accent-fg)',
             }}
           >
-            v2.1.0-dev
+            v2.1.0
           </span>
           <span className="hidden text-xs text-slate-500 dark:text-slate-400 sm:inline">
             离线优先 · 课程包分离 · AI 划词批改 · 多端 WebDAV 同步

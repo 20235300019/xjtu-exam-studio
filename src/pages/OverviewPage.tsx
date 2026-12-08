@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   ArrowDownUp,
@@ -12,6 +12,7 @@ import {
   PackagePlus,
   Sparkles,
   Target,
+  Upload,
   X,
 } from 'lucide-react';
 import {
@@ -24,6 +25,7 @@ import { MascotSticker } from '@/components/mascot/MascotSticker';
 import { getCourseMascot } from '@/components/mascot/mascot-config';
 import { QuestionCard } from '@/components/question/QuestionCard';
 import { ChapterOrderCalibrator } from '@/components/settings/ChapterOrderCalibrator';
+import { CourseCatalogCenter } from '@/components/settings/CourseCatalogCenter';
 import { TideProgress } from '@/components/ui/TideProgress';
 import {
   WeekRangeInput,
@@ -35,16 +37,21 @@ import {
 import { useCourseData } from '@/hooks/useCourseData';
 import { useQuestionActions } from '@/hooks/useQuestionActions';
 import { DEMO_COURSE_PACK } from '@/services/demo-pack';
+import { parseCoursePackFile } from '@/services/pack-io';
 import {
   db,
   getLocalDateString,
   installCoursePack,
+  loadAppSettings,
   loadScheduleProfile,
+  saveAppSettings,
   updateCourseStudyPrefs,
   updatePlanStatus,
 } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
 import {
+  DEFAULT_APP_SETTINGS,
+  type AppSettings,
   type InstalledCourseRecord,
   type ScheduleDaySchema,
   type ScheduleProfile,
@@ -192,7 +199,14 @@ export function OverviewPage() {
   const [heatmapScope, setHeatmapScope] = useState<'course' | 'all'>('course');
   const [selectedHeatmapDate, setSelectedHeatmapDate] = useState<string | null>(null);
   const [hoveredHeatmapDate, setHoveredHeatmapDate] = useState<string | null>(null);
+  const [appSettings, setAppSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
+  const [importingLocal, setImportingLocal] = useState(false);
+  const localPackInputRef = useRef<HTMLInputElement | null>(null);
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  useEffect(() => {
+    loadAppSettings().then(setAppSettings);
+  }, []);
 
   const courses = useLiveQuery(() => db.courses.toArray(), [], []);
   const activeCourse = courses.find((c) => c.id === activeCourseId) ?? courses[0] ?? null;
@@ -270,51 +284,119 @@ export function OverviewPage() {
     showToast(`已载入演示课程包（${res.counts.questions} 道示例题）`, 'success');
   };
 
+  const handleLocalPackFilesChange = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setImportingLocal(true);
+    let totalQ = 0;
+    let count = 0;
+    let firstCourseId = '';
+    try {
+      for (const file of Array.from(files)) {
+        const parsed = await parseCoursePackFile(file);
+        const res = await installCoursePack(parsed.bundle, parsed.assets);
+        if (!firstCourseId) firstCourseId = res.courseId;
+        totalQ += res.counts.questions;
+        count++;
+      }
+      if (firstCourseId) setActiveCourseId(firstCourseId);
+      showToast(`已成功导入 ${count} 个课程包（共 ${totalQ} 题）`, 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '导入课程包失败', 'error');
+    } finally {
+      setImportingLocal(false);
+      if (localPackInputRef.current) localPackInputRef.current.value = '';
+    }
+  };
+
   if (courses.length === 0) {
     return (
-      <div className="mx-auto max-w-2xl py-10">
-        <div className="rounded-3xl bg-white p-8 text-center shadow-[0_2px_16px_rgba(15,23,42,0.05)]">
-          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
-            <Sparkles className="h-7 w-7" />
+      <div className="mx-auto max-w-5xl space-y-5 py-4 sm:py-6">
+        {/* 欢迎引导头部 */}
+        <section className="rounded-3xl bg-white p-6 shadow-[0_2px_16px_rgba(15,23,42,0.05)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none sm:p-7">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-4">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400">
+                <Sparkles className="h-6 w-6" />
+              </div>
+              <div>
+                <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 sm:text-xl">
+                  欢迎使用 XJTU Exam Studio · 挑选本学期课程即可开刷
+                </h2>
+                <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-400 sm:text-sm">
+                  软件采用「空壳程序 + 课程包按需安装 + 本地 IndexedDB 离线刷题」架构。直接从下方选课中心勾选本学期课程并点击安装，安装完成后将自动进入总览。
+                </p>
+              </div>
+            </div>
           </div>
-          <h2 className="text-xl font-bold text-slate-900">欢迎使用 XJTU Exam Studio</h2>
-          <p className="mt-2 text-sm leading-relaxed text-slate-600">
-            本软件采用「空壳软件 + 课程包导入 + 本地离线库」架构，不内置任何版权题库。
-            <br />
-            你可以直接导入你的 <code className="rounded bg-slate-100 px-1.5 py-0.5 text-xs">.examhub</code>{' '}
-            课程包与 <code className="rounded bg-slate-100 px-1.5 py-0.5 text-xs">.examhub-backup</code>{' '}
-            进度包，或先一键体验 5 题演示包。
-          </p>
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-            <button
-              type="button"
-              onClick={() => setActiveView('library')}
-              className="inline-flex min-h-10 touch-manipulation items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-blue-700"
-            >
-              <PackagePlus className="h-4 w-4" />
-              前往选课中心 / 导入课程包
-            </button>
-            <button
-              type="button"
-              onClick={handleLoadDemo}
-              className="inline-flex min-h-10 touch-manipulation items-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
-            >
-              <Sparkles className="h-4 w-4 text-amber-500" />
-              先试玩 5 题离线演示包
-            </button>
+        </section>
+
+        {/* 直接内嵌展开状态的选课中心（零复制粘贴门槛） */}
+        <CourseCatalogCenter
+          catalogUrl={appSettings.catalog_url}
+          proxyUrl={appSettings.materials_proxy_url}
+          installedCourses={courses}
+          hideCollapseToggle
+          onSaveCatalogUrl={async (nextUrl) => {
+            const saved = await saveAppSettings({ catalog_url: nextUrl });
+            setAppSettings(saved);
+          }}
+          onBatchInstalled={(firstCourseId) => {
+            if (firstCourseId) {
+              setActiveCourseId(firstCourseId);
+            }
+          }}
+          showToast={showToast}
+        />
+
+        {/* 离线兜底入口：本地导入 .examhub 与 5 题体验包 */}
+        <section className="rounded-3xl border border-slate-200/80 bg-white/90 p-5 shadow-[0_2px_12px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900 dark:shadow-none sm:p-6">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                断网环境或已有本地文件？
+              </h3>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                无需网络即可直接导入本地 <code className="rounded bg-slate-100 px-1 py-0.5 font-mono dark:bg-slate-800">.examhub</code> 课程包，或先载入 5 题离线体验包；如需恢复进度可前往「
+                <button
+                  type="button"
+                  onClick={() => setActiveView('library')}
+                  className="font-semibold text-blue-600 underline-offset-2 hover:underline dark:text-blue-400"
+                >
+                  题库与同步设置
+                </button>
+                」导入备份。
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <input
+                ref={localPackInputRef}
+                type="file"
+                multiple
+                className="hidden"
+                onChange={(e) => handleLocalPackFilesChange(e.target.files)}
+              />
+              <button
+                type="button"
+                disabled={importingLocal}
+                onClick={() => localPackInputRef.current?.click()}
+                className="inline-flex min-h-10 touch-manipulation items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                {importingLocal ? '导入中...' : '导入本地 .examhub 文件'}
+              </button>
+              <button
+                type="button"
+                disabled={importingLocal}
+                onClick={handleLoadDemo}
+                className="inline-flex min-h-10 touch-manipulation items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                <PackagePlus className="h-3.5 w-3.5 text-amber-500" />
+                载入 5 题体验包
+              </button>
+            </div>
           </div>
-          <p className="mt-3 text-xs text-slate-500">
-            已托管在线 <code className="rounded bg-slate-100 px-1 py-0.5 font-mono">catalog.json</code>？进入「
-            <button
-              type="button"
-              onClick={() => setActiveView('library')}
-              className="font-semibold text-blue-600 underline-offset-2 hover:underline"
-            >
-              选课中心
-            </button>
-            」即可按学科批量勾选安装。
-          </p>
-        </div>
+        </section>
       </div>
     );
   }
