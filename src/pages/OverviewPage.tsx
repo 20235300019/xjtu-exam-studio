@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   ArrowDownUp,
@@ -7,12 +7,15 @@ import {
   CalendarDays,
   CheckCircle2,
   Clock,
+  FileUp,
   Flame,
   Info,
   PackagePlus,
+  SlidersHorizontal,
   Sparkles,
   Target,
   Upload,
+  Wand2,
   X,
 } from 'lucide-react';
 import {
@@ -20,6 +23,7 @@ import {
   computeCoursePressureStats,
   computeExamCountdown,
   filterQuestionsByLearnedChapters,
+  generateAutoStudyPlans,
 } from '@/core';
 import { MascotSticker } from '@/components/mascot/MascotSticker';
 import { getCourseMascot } from '@/components/mascot/mascot-config';
@@ -40,10 +44,12 @@ import { DEMO_COURSE_PACK } from '@/services/demo-pack';
 import { parseCoursePackFile } from '@/services/pack-io';
 import {
   db,
+  getCourseStudyPrefs,
   getLocalDateString,
   installCoursePack,
   loadAppSettings,
   loadScheduleProfile,
+  loadV2Preferences,
   saveAppSettings,
   updateCourseStudyPrefs,
   updatePlanStatus,
@@ -55,8 +61,16 @@ import {
   type InstalledCourseRecord,
   type ScheduleDaySchema,
   type ScheduleProfile,
+  type StudyPlanRecord,
 } from '@/types';
+import type { ScheduleEditorTab } from '@/components/schedule/ScheduleEditorModal';
 import type { z } from 'zod';
+
+const ScheduleEditorModal = lazy(() =>
+  import('@/components/schedule/ScheduleEditorModal').then((m) => ({
+    default: m.ScheduleEditorModal,
+  })),
+);
 
 type ScheduleDay = z.infer<typeof ScheduleDaySchema>;
 
@@ -193,6 +207,8 @@ export function OverviewPage() {
   const [showDueDrawer, setShowDueDrawer] = useState(false);
   const [showCourseInfo, setShowCourseInfo] = useState(false);
   const [showOrderModal, setShowOrderModal] = useState(false);
+  const [scheduleEditorOpen, setScheduleEditorOpen] = useState(false);
+  const [scheduleEditorTab, setScheduleEditorTab] = useState<ScheduleEditorTab>('free');
   const [scheduleWeek, setScheduleWeek] = useState<number | null>(null);
   const [focusedDayKey, setFocusedDayKey] = useState<string | null>(null);
   const [editingExamDate, setEditingExamDate] = useState(false);
@@ -251,6 +267,29 @@ export function OverviewPage() {
     [],
   );
   const scheduleProfile = useLiveQuery(() => loadScheduleProfile(), [], null);
+  const autoPlansForMissingCourses = useLiveQuery(async () => {
+    if (courses.length === 0) return [];
+    const planCourseIds = new Set(allPlans.map((p) => p.course_id));
+    const missingCourses = courses.filter((c) => !planCourseIds.has(c.id));
+    if (missingCourses.length === 0) return [];
+    const v2Prefs = await loadV2Preferences();
+    const result: StudyPlanRecord[] = [];
+    for (const c of missingCourses) {
+      const [cChapters, cQuestions] = await Promise.all([
+        db.chapters.where('course_id').equals(c.id).toArray(),
+        db.questions.where('course_id').equals(c.id).toArray(),
+      ]);
+      if (cQuestions.length > 0) {
+        const prefs = getCourseStudyPrefs(v2Prefs, c.id);
+        result.push(
+          ...generateAutoStudyPlans(c, cChapters, cQuestions, {
+            chapterOrder: prefs.chapter_order,
+          }),
+        );
+      }
+    }
+    return result;
+  }, [courses, allPlans], []);
   const courseMap = useMemo(() => new Map(courses.map((c) => [c.id, c])), [courses]);
   const {
     latestMap,
@@ -403,8 +442,20 @@ export function OverviewPage() {
 
   const { doneCount, masteredCount, mistakeCount, finalTotal, finalDone, coveragePct } = stats;
 
+  const effectiveAllPlans = useMemo(
+    () => [...allPlans, ...autoPlansForMissingCourses],
+    [allPlans, autoPlansForMissingCourses],
+  );
   const effectiveQuestions = filterQuestionsByLearnedChapters(questions, allowedChapterSet);
-  const coursePlans = allPlans.filter((p) => p.course_id === cid);
+  const dbCoursePlans = allPlans.filter((p) => p.course_id === cid);
+  const coursePlans =
+    dbCoursePlans.length > 0
+      ? dbCoursePlans
+      : activeCourse && questions.length > 0
+        ? generateAutoStudyPlans(activeCourse, chapters, questions, {
+            chapterOrder: coursePrefs.chapter_order,
+          })
+        : [];
   const pressure = computeCoursePressureStats({
     course: activeCourse,
     questions: effectiveQuestions,
@@ -418,9 +469,9 @@ export function OverviewPage() {
     .map((r) => qMap.get(r.question_id))
     .filter((q): q is NonNullable<typeof q> => Boolean(q));
 
-  // 周排班与计划进度映射
+  // 周排班与计划进度映射（兼容预设分周计划与自动生成的分周计划）
   const planLookup = new Map<string, string>();
-  for (const p of allPlans) {
+  for (const p of effectiveAllPlans) {
     planLookup.set(`${p.course_id}::W${p.week_no}::${p.day_slot}`, p.id);
   }
   const progressMap = new Map(allPlanProgress.map((pp) => [pp.plan_id, pp.status]));
@@ -948,8 +999,8 @@ export function OverviewPage() {
         </div>
       </section>
 
-      {/* 二、日程区：顶部 7 天日期条 + 双列日程卡 + WeekRangeInput */}
-      {scheduleProfile && activeScheduleDays.length > 0 && (
+      {/* 二、日程区：常驻周排班（未配置时显示引导卡，已配置时显示 7 天日期条 + 双列日程卡 + 编辑入口） */}
+      {scheduleProfile && activeScheduleDays.length > 0 ? (
         <section className="rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none sm:p-6">
           {/* 头部栏 */}
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -968,18 +1019,32 @@ export function OverviewPage() {
               </p>
             </div>
 
-            <WeekRangeInput
-              week={currentScheduleWeek}
-              minWeek={scheduleProfile.start_week}
-              maxWeek={scheduleProfile.end_week}
-              anchorWeek={SCHEDULE_ANCHOR_WEEK}
-              anchorWeekStart={SCHEDULE_ANCHOR_MONDAY}
-              weekStartsOn="mon"
-              onChange={(w) => {
-                setScheduleWeek(w);
-                setFocusedDayKey(null);
-              }}
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setScheduleEditorTab('free');
+                  setScheduleEditorOpen(true);
+                }}
+                className="inline-flex min-h-8 touch-manipulation items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                自由排课 / 导入课表
+              </button>
+
+              <WeekRangeInput
+                week={currentScheduleWeek}
+                minWeek={scheduleProfile.start_week}
+                maxWeek={scheduleProfile.end_week}
+                anchorWeek={SCHEDULE_ANCHOR_WEEK}
+                anchorWeekStart={SCHEDULE_ANCHOR_MONDAY}
+                weekStartsOn="mon"
+                onChange={(w) => {
+                  setScheduleWeek(w);
+                  setFocusedDayKey(null);
+                }}
+              />
+            </div>
           </div>
 
           {/* 顶部 7 天横向日期条 */}
@@ -1146,6 +1211,60 @@ export function OverviewPage() {
                 </div>
               );
             })}
+          </div>
+        </section>
+      ) : (
+        <section className="rounded-3xl border border-dashed border-slate-200/90 bg-white/90 p-5 shadow-[0_2px_14px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:bg-slate-900 dark:shadow-none sm:p-6">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h3 className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-slate-100">
+                <CalendarDays className="h-4 w-4" style={{ color: 'var(--course-accent-fg)' }} />
+                我的周排班
+              </h3>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                尚未设置周排班。可基于已装课程一键智能排班、导入高校 .ics / AI 截图课表，或自由编排每日任务。
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setScheduleEditorTab('smart');
+                  setScheduleEditorOpen(true);
+                }}
+                style={{
+                  backgroundColor: 'var(--course-accent)',
+                  color: 'var(--course-accent-contrast)',
+                }}
+                className="inline-flex min-h-9 touch-manipulation items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold shadow-2xs transition hover:opacity-90"
+              >
+                <Wand2 className="h-3.5 w-3.5" />
+                一键智能排班
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setScheduleEditorTab('import');
+                  setScheduleEditorOpen(true);
+                }}
+                className="inline-flex min-h-9 touch-manipulation items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                <FileUp className="h-3.5 w-3.5" />
+                导入课表
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setScheduleEditorTab('free');
+                  setScheduleEditorOpen(true);
+                }}
+                className="inline-flex min-h-9 touch-manipulation items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                自由排课
+              </button>
+            </div>
           </div>
         </section>
       )}
@@ -1342,6 +1461,23 @@ export function OverviewPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {scheduleEditorOpen && (
+        <Suspense fallback={null}>
+          <ScheduleEditorModal
+            open={scheduleEditorOpen}
+            initialTab={scheduleEditorTab}
+            initialProfile={scheduleProfile}
+            courses={courses}
+            onClose={() => setScheduleEditorOpen(false)}
+            onSaved={() => {
+              setScheduleWeek(null);
+              setFocusedDayKey(null);
+            }}
+            showToast={showToast}
+          />
+        </Suspense>
       )}
 
       {modals}

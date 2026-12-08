@@ -198,9 +198,6 @@ export function MistakesPage() {
               <Target className="h-4 w-4 text-rose-600 dark:text-rose-400" />
               <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">差异化权重错题本 &amp; 薄弱诊断</h2>
             </div>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              不会 (3.0，需连对 2 次彻底攻克) &gt; 卡顿 (1.8) &gt; 巩固中 (1.2) &gt; 粗心 (1.0)
-            </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {visibleMistakes.length > 0 && (

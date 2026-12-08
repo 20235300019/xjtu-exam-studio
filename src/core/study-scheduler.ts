@@ -58,8 +58,10 @@ const SLOT_ORDER: Record<string, number> = {
   D2: 2,
   D3: 3,
   D4: 4,
-  WE: 5,
-  MOCK: 6,
+  D5: 5,
+  D6: 6,
+  WE: 7,
+  MOCK: 8,
 };
 
 /** 计算保底档单题保留优先级：兼顾错题清零、考频、基础拿分性价比与耗时控制 */

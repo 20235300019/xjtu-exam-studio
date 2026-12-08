@@ -11,3 +11,5 @@ export * from './knowledge-notes';
 export * from './theme';
 export * from './focus-drill';
 export * from './study-analytics';
+export * from './auto-plan-generator';
+export * from './schedule-builder';
