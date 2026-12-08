@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   INSTALL_DISMISS_AT_KEY,
@@ -8,14 +11,19 @@ import {
 } from '@/core/pwa-install';
 import {
   compareAppVersions,
+  DEFAULT_APK_MIRROR_PREFIXES,
   fetchVersionManifest,
+  getAndroidUpdaterBridge,
   getIgnoredUpdateVersion,
+  LATEST_APK_DIRECT_URL,
   REMOTE_VERSION_MANIFEST_URL,
+  resolveApkDownloadUrls,
   resolveVersionManifestUrl,
   setIgnoredUpdateVersion,
   shouldPromptUpdate,
 } from '@/services/app-updater';
 import { getPlatformRuntimeLabel } from '@/storage/platform';
+import { patchAndroidProject } from '../../../tools/android/patch-android-project.mjs';
 
 function createMemoryStorage(initial: Record<string, string> = {}) {
   const map = new Map<string, string>(Object.entries(initial));
@@ -245,5 +253,188 @@ describe('PWA smart install 7-day cooldown logic', () => {
     expect(shouldShowSmartInstallPrompt(browserPlatform, t0 + INSTALL_PROMPT_COOLDOWN_MS - 1, storage)).toBe(false);
     expect(isInstallPromptCoolingDown(t0 + INSTALL_PROMPT_COOLDOWN_MS, storage)).toBe(false);
     expect(shouldShowSmartInstallPrompt(browserPlatform, t0 + INSTALL_PROMPT_COOLDOWN_MS, storage)).toBe(true);
+  });
+});
+
+describe('resolveApkDownloadUrls & AndroidUpdaterBridge', () => {
+  it('resolves direct, mirror, and auto fallback URLs according to update channel', () => {
+    const manifest = {
+      apk_download_url: LATEST_APK_DIRECT_URL,
+      apk_mirror_urls: [
+        'https://gh-proxy.com/',
+        'https://custom-mirror.example.com/app/xjtu-exam-studio-android-arm64.apk',
+      ],
+    };
+
+    expect(resolveApkDownloadUrls(manifest, 'github')).toEqual([LATEST_APK_DIRECT_URL]);
+    expect(resolveApkDownloadUrls(manifest, 'ghproxy')).toEqual([
+      `https://gh-proxy.com/${LATEST_APK_DIRECT_URL}`,
+      'https://custom-mirror.example.com/app/xjtu-exam-studio-android-arm64.apk',
+    ]);
+    expect(resolveApkDownloadUrls(manifest, 'auto')).toEqual([
+      `https://gh-proxy.com/${LATEST_APK_DIRECT_URL}`,
+      'https://custom-mirror.example.com/app/xjtu-exam-studio-android-arm64.apk',
+      LATEST_APK_DIRECT_URL,
+    ]);
+  });
+
+  it('falls back to default mirror prefixes and latest direct URL when manifest omits them', () => {
+    const urls = resolveApkDownloadUrls(null, 'auto');
+    expect(urls).toEqual([
+      ...DEFAULT_APK_MIRROR_PREFIXES.map((prefix) => `${prefix}${LATEST_APK_DIRECT_URL}`),
+      LATEST_APK_DIRECT_URL,
+    ]);
+  });
+
+  it('returns null for getAndroidUpdaterBridge outside Android WebView bridge', () => {
+    expect(getAndroidUpdaterBridge()).toBeNull();
+  });
+});
+
+describe('patchAndroidProject (tools/android/patch-android-project.mjs)', () => {
+  it('patches fresh Tauri Android project idempotently without duplicate providers', () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'xjtu-android-fresh-'));
+    try {
+      const mainDir = path.join(tmpRoot, 'app/src/main');
+      const javaDir = path.join(mainDir, 'java/cn/xjtu/examstudio');
+      const valuesDir = path.join(mainDir, 'res/values');
+      fs.mkdirSync(javaDir, { recursive: true });
+      fs.mkdirSync(valuesDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(mainDir, 'AndroidManifest.xml'),
+        `<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="XJTU Exam Studio">
+        <activity android:name=".MainActivity" android:exported="true" />
+    </application>
+</manifest>
+`,
+        'utf8',
+      );
+
+      fs.writeFileSync(
+        path.join(javaDir, 'MainActivity.kt'),
+        `package cn.xjtu.examstudio
+
+import android.os.Bundle
+import androidx.activity.enableEdgeToEdge
+
+class MainActivity : TauriActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+    }
+}
+`,
+        'utf8',
+      );
+
+      fs.writeFileSync(
+        path.join(valuesDir, 'themes.xml'),
+        `<resources><style name="Theme.App"><item name="android:windowTranslucentStatus">true</item></style></resources>`,
+        'utf8',
+      );
+
+      const first = patchAndroidProject(mainDir);
+      expect(first.authority).toBe('${applicationId}.fileprovider');
+
+      const manifestAfterFirst = fs.readFileSync(path.join(mainDir, 'AndroidManifest.xml'), 'utf8');
+      const ktAfterFirst = fs.readFileSync(path.join(javaDir, 'MainActivity.kt'), 'utf8');
+      const pathsXml = fs.readFileSync(path.join(mainDir, 'res/xml/apk_update_paths.xml'), 'utf8');
+      const themesAfter = fs.readFileSync(path.join(valuesDir, 'themes.xml'), 'utf8');
+
+      expect(manifestAfterFirst).toContain('android.permission.INTERNET');
+      expect(manifestAfterFirst).toContain('android.permission.REQUEST_INSTALL_PACKAGES');
+      expect(manifestAfterFirst.match(/androidx\.core\.content\.FileProvider/g)).toHaveLength(1);
+      expect(pathsXml).toContain('<cache-path name="apk_updates" path="updates/" />');
+      expect(themesAfter).toContain('<item name="android:windowTranslucentStatus">false</item>');
+
+      expect(ktAfterFirst).not.toContain('enableEdgeToEdge');
+      expect(ktAfterFirst).toContain('WindowCompat.setDecorFitsSystemWindows(window, true)');
+      expect(ktAfterFirst).toContain('override fun onWebViewCreate(webView: WebView)');
+      expect(ktAfterFirst).toContain('__XJTU_ANDROID_UPDATER__');
+      expect(ktAfterFirst).toContain('@JavascriptInterface');
+      expect(ktAfterFirst).toContain('fun isSupported(): Boolean');
+      expect(ktAfterFirst).toContain('fun downloadAndInstall(url: String, fileName: String)');
+      expect(ktAfterFirst).toContain('fun installCachedApk(fileName: String): Boolean');
+      expect(ktAfterFirst).toContain('fun cancelDownload()');
+      expect(ktAfterFirst).toContain('ACTION_MANAGE_UNKNOWN_APP_SOURCES');
+      expect(ktAfterFirst).toContain('"$packageName.fileprovider"');
+
+      // 第二次执行应完全幂等
+      patchAndroidProject(mainDir);
+      expect(fs.readFileSync(path.join(mainDir, 'AndroidManifest.xml'), 'utf8')).toBe(
+        manifestAfterFirst,
+      );
+      expect(fs.readFileSync(path.join(javaDir, 'MainActivity.kt'), 'utf8')).toBe(ktAfterFirst);
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('reuses existing FileProvider in AndroidManifest.xml without authority conflict', () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'xjtu-android-existing-fp-'));
+    try {
+      const mainDir = path.join(tmpRoot, 'app/src/main');
+      const javaDir = path.join(mainDir, 'java/cn/xjtu/examstudio');
+      const xmlDir = path.join(mainDir, 'res/xml');
+      fs.mkdirSync(javaDir, { recursive: true });
+      fs.mkdirSync(xmlDir, { recursive: true });
+
+      fs.writeFileSync(
+        path.join(mainDir, 'AndroidManifest.xml'),
+        `<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <application android:label="XJTU Exam Studio">
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="\${applicationId}.tauri_fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+</manifest>
+`,
+        'utf8',
+      );
+
+      fs.writeFileSync(
+        path.join(xmlDir, 'file_paths.xml'),
+        `<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <files-path name="my_files" path="." />
+</paths>
+`,
+        'utf8',
+      );
+
+      fs.writeFileSync(
+        path.join(javaDir, 'MainActivity.kt'),
+        `package cn.xjtu.examstudio
+
+class MainActivity : TauriActivity()
+`,
+        'utf8',
+      );
+
+      const res = patchAndroidProject(mainDir);
+      expect(res.authority).toBe('${applicationId}.tauri_fileprovider');
+
+      const manifest = fs.readFileSync(path.join(mainDir, 'AndroidManifest.xml'), 'utf8');
+      const filePaths = fs.readFileSync(path.join(xmlDir, 'file_paths.xml'), 'utf8');
+      const kt = fs.readFileSync(path.join(javaDir, 'MainActivity.kt'), 'utf8');
+
+      expect(manifest.match(/androidx\.core\.content\.FileProvider/g)).toHaveLength(1);
+      expect(filePaths).toContain('<files-path name="my_files" path="." />');
+      expect(filePaths).toContain('<cache-path name="apk_updates" path="updates/" />');
+      expect(kt).toContain('"$packageName.tauri_fileprovider"');
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
   });
 });

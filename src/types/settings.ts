@@ -1,5 +1,6 @@
 export type AiLaunchMode = 'web' | 'ios_shortcut' | 'native_scheme';
 export type ThemeMode = 'light' | 'dark' | 'system';
+export type UpdateChannel = 'auto' | 'ghproxy' | 'github';
 
 export const DEFAULT_CATALOG_URL =
   (import.meta.env.VITE_DEFAULT_CATALOG_URL as string | undefined)?.trim() ||
@@ -23,6 +24,7 @@ export interface AppSettings {
   active_course_id: string;
   last_sync_at: string;
   auto_daily_webdav_sync: boolean;
+  update_channel: UpdateChannel;
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -43,6 +45,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   active_course_id: '',
   last_sync_at: '',
   auto_daily_webdav_sync: false,
+  update_channel: 'auto',
 };
 
 /** 全局通用错因胶囊预设（课程包可通过 reason_presets.json 追加或覆盖） */

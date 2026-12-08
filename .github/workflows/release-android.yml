@@ -59,77 +59,9 @@ jobs:
       - name: Initialize Tauri Android project
         run: |
           npx --yes @tauri-apps/cli@^2 android init --ci
-          MANIFEST="src-tauri/gen/android/app/src/main/AndroidManifest.xml"
-          if [ ! -f "$MANIFEST" ]; then
-            echo "AndroidManifest.xml not found at $MANIFEST"
-            exit 1
-          fi
-          if ! grep -q 'android.permission.INTERNET' "$MANIFEST"; then
-            sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET" \/>\n    <application/' "$MANIFEST"
-          fi
-
-          # 加固 Android 状态栏安全区：显式关闭 edge-to-edge 强制穿透，避免顶栏与系统状态栏重合
-          python3 - <<'PYEOF'
-          import pathlib, re
-
-          android_main = pathlib.Path("src-tauri/gen/android/app/src/main")
-          kt_files = list(android_main.glob("java/**/MainActivity.kt"))
-          if not kt_files:
-            raise SystemExit("MainActivity.kt not found")
-
-          for kt in kt_files:
-            src = kt.read_text(encoding="utf-8")
-            # 移除可能导致状态栏穿透的 enableEdgeToEdge 调用
-            src = re.sub(r'^\s*enableEdgeToEdge\s*\([^)]*\)\s*\n', '', src, flags=re.MULTILINE)
-            src = re.sub(r'^\s*import\s+androidx\.activity\.enableEdgeToEdge\s*\n', '', src, flags=re.MULTILINE)
-
-            if "import android.os.Bundle" not in src:
-              src = re.sub(r'(package\s+[^\n]+\n)', r'\1\nimport android.os.Bundle\n', src, count=1)
-            if "import androidx.core.view.WindowCompat" not in src:
-              src = re.sub(r'(import android\.os\.Bundle\n)', r'\1import androidx.core.view.WindowCompat\n', src, count=1)
-
-            if "setDecorFitsSystemWindows" not in src:
-              if "override fun onCreate(" in src:
-                src = re.sub(
-                  r'(super\.onCreate\([^\n]*\))',
-                  r'\1\n        WindowCompat.setDecorFitsSystemWindows(window, true)',
-                  src,
-                  count=1,
-                )
-              elif re.search(r'class\s+MainActivity\s*:\s*TauriActivity\s*\(\)\s*\{', src):
-                src = re.sub(
-                  r'(class\s+MainActivity\s*:\s*TauriActivity\s*\(\)\s*\{)',
-                  r'\1\n    override fun onCreate(savedInstanceState: Bundle?) {\n        super.onCreate(savedInstanceState)\n        WindowCompat.setDecorFitsSystemWindows(window, true)\n    }\n',
-                  src,
-                  count=1,
-                )
-              else:
-                src = re.sub(
-                  r'(class\s+MainActivity\s*:\s*TauriActivity\s*\(\))',
-                  r'\1 {\n    override fun onCreate(savedInstanceState: Bundle?) {\n        super.onCreate(savedInstanceState)\n        WindowCompat.setDecorFitsSystemWindows(window, true)\n    }\n}',
-                  src,
-                  count=1,
-                )
-
-            kt.write_text(src, encoding="utf-8")
-            print(f"=== Patched {kt} ===")
-            print(src)
-
-          themes = android_main / "res/values/themes.xml"
-          if themes.exists():
-            txml = themes.read_text(encoding="utf-8")
-            txml = re.sub(
-              r'<item\s+name="android:windowTranslucentStatus">true</item>',
-              '<item name="android:windowTranslucentStatus">false</item>',
-              txml,
-            )
-            themes.write_text(txml, encoding="utf-8")
-            print("=== themes.xml ===")
-            print(txml)
-          PYEOF
-
+          node tools/android/patch-android-project.mjs
           echo "=== AndroidManifest.xml ==="
-          cat "$MANIFEST"
+          cat src-tauri/gen/android/app/src/main/AndroidManifest.xml
 
       - name: Build Tauri Android APK (arm64 / aarch64)
         run: npx --yes @tauri-apps/cli@^2 android build --apk --target aarch64
@@ -204,10 +136,13 @@ jobs:
 
           rm -f "$ALIGNED_APK"
           apksigner verify --print-certs "$SIGNED_APK"
-          ls -lh "$SIGNED_APK"
+          LATEST_APK="dist-android/xjtu-exam-studio-android-arm64.apk"
+          cp -f "$SIGNED_APK" "$LATEST_APK"
+          ls -lh "$SIGNED_APK" "$LATEST_APK"
 
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "apk_path=$SIGNED_APK" >> "$GITHUB_OUTPUT"
+          echo "latest_apk_path=$LATEST_APK" >> "$GITHUB_OUTPUT"
           echo "signing_mode=$SIGNING_MODE" >> "$GITHUB_OUTPUT"
 
       - name: Upload signed APK artifact
@@ -223,14 +158,16 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          files: ${{ steps.sign_apk.outputs.apk_path }}
+          files: |
+            ${{ steps.sign_apk.outputs.apk_path }}
+            ${{ steps.sign_apk.outputs.latest_apk_path }}
           name: 'XJTU Exam Studio v${{ steps.sign_apk.outputs.version }}'
-          draft: true
+          draft: false
           append_body: true
           body: |
             ## XJTU Exam Studio v${{ steps.sign_apk.outputs.version }} Android / 鸿蒙 APK
 
             - **适用设备**：Android 8.0+ 及 HarmonyOS 2 / 3 / 4 安卓兼容层（64 位 `arm64-v8a` / `aarch64`）。
-            - **安装文件**：`xjtu-exam-studio-v${{ steps.sign_apk.outputs.version }}-android-arm64.apk`
+            - **安装文件**：`xjtu-exam-studio-v${{ steps.sign_apk.outputs.version }}-android-arm64.apk`（固定直链：`xjtu-exam-studio-android-arm64.apk`）
             - **当前签名方式**：`${{ steps.sign_apk.outputs.signing_mode == 'official' && '固定正式证书签名（支持后续无缝覆盖升级）' || '临时自签名证书（仅适合抢先实测；正式长期分发前建议配置固定签名 Secret 以支持无缝覆盖升级）' }}`
             - **使用提示**：本软件本体不含任何版权题库，安装后请在「课程包 & 设置」导入 `.examhub` 课程包。

@@ -79,6 +79,12 @@ export async function loadAppSettings(): Promise<AppSettings> {
       typeof raw.auto_daily_webdav_sync === 'boolean'
         ? raw.auto_daily_webdav_sync
         : DEFAULT_APP_SETTINGS.auto_daily_webdav_sync,
+    update_channel:
+      raw.update_channel === 'auto' ||
+      raw.update_channel === 'ghproxy' ||
+      raw.update_channel === 'github'
+        ? raw.update_channel
+        : DEFAULT_APP_SETTINGS.update_channel,
   };
 }
 

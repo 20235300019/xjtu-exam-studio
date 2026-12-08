@@ -1,10 +1,17 @@
 import { z } from 'zod';
 import { detectPlatform } from '@/storage/platform';
+import type { UpdateChannel } from '@/types';
 
 export const APP_VERSION =
   typeof __APP_VERSION__ !== 'undefined' && __APP_VERSION__ ? __APP_VERSION__ : '2.1.1';
 
 export const PROJECT_HOMEPAGE_URL = 'https://github.com/20235300019/xjtu-exam-studio';
+export const LATEST_APK_DIRECT_URL =
+  'https://github.com/20235300019/xjtu-exam-studio/releases/latest/download/xjtu-exam-studio-android-arm64.apk';
+export const DEFAULT_APK_MIRROR_PREFIXES = [
+  'https://gh-proxy.com/',
+  'https://mirror.ghproxy.com/',
+] as const;
 export const REMOTE_VERSION_MANIFEST_URL =
   (import.meta.env.VITE_VERSION_MANIFEST_URL as string | undefined)?.trim() ||
   'https://20235300019.github.io/xjtu-exam-studio/version.json';
@@ -22,6 +29,7 @@ export const VersionManifestSchema = z.object({
   released_at: z.string().optional().default(''),
   release_notes_url: z.string().optional().default(''),
   apk_download_url: z.string().optional().default(''),
+  apk_mirror_urls: z.array(z.string()).optional().default([]),
   changelog: z.array(ChangelogEntrySchema).default([]),
 });
 
@@ -281,4 +289,102 @@ export async function checkForAppUpdates(options?: {
     swNeedRefresh,
     offlineOrFailed,
   };
+}
+
+export type AndroidUpdaterStage =
+  | 'idle'
+  | 'downloading'
+  | 'need_install_permission'
+  | 'installing'
+  | 'cancelled'
+  | 'error';
+
+export interface AndroidUpdaterEvent {
+  stage: AndroidUpdaterStage;
+  percent: number;
+  downloadedBytes: number;
+  totalBytes: number;
+  fileName: string;
+  error?: string;
+}
+
+export interface AndroidUpdaterBridge {
+  isSupported: () => boolean;
+  downloadAndInstall: (url: string, fileName: string) => void;
+  installCachedApk: (fileName: string) => boolean;
+  cancelDownload: () => void;
+}
+
+export function getAndroidUpdaterBridge(): AndroidUpdaterBridge | null {
+  if (typeof window === 'undefined') return null;
+  const win = window as unknown as { __XJTU_ANDROID_UPDATER__?: Partial<AndroidUpdaterBridge> };
+  const bridge = win.__XJTU_ANDROID_UPDATER__;
+  if (!bridge || typeof bridge.isSupported !== 'function') return null;
+  try {
+    if (!bridge.isSupported()) return null;
+  } catch {
+    return null;
+  }
+  if (
+    typeof bridge.downloadAndInstall !== 'function' ||
+    typeof bridge.installCachedApk !== 'function' ||
+    typeof bridge.cancelDownload !== 'function'
+  ) {
+    return null;
+  }
+  return bridge as AndroidUpdaterBridge;
+}
+
+function dedupeUrls(urls: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of urls) {
+    const trimmed = raw.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    result.push(trimmed);
+  }
+  return result;
+}
+
+function buildMirrorCandidate(entry: string, directUrl: string): string {
+  const trimmed = entry.trim();
+  if (!trimmed) return '';
+  if (/\.apk(\?.*)?$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return trimmed.endsWith('/') ? `${trimmed}${directUrl}` : `${trimmed}/${directUrl}`;
+}
+
+/**
+ * 根据更新渠道与版本清单生成有序 APK 下载候选地址列表：
+ * - `github`: 仅返回 GitHub Releases 固定直链；
+ * - `ghproxy`: 优先使用清单中的 `apk_mirror_urls`（或内置公开镜像前缀）；
+ * - `auto`: 优先镜像加速，失败后自动回退 GitHub Releases 直链。
+ */
+export function resolveApkDownloadUrls(
+  manifest?: Pick<VersionManifest, 'apk_download_url' | 'apk_mirror_urls'> | null,
+  channel: UpdateChannel = 'auto',
+): string[] {
+  const rawDirect = manifest?.apk_download_url?.trim();
+  const directUrl = rawDirect && /\.apk(\?.*)?$/i.test(rawDirect) ? rawDirect : LATEST_APK_DIRECT_URL;
+
+  if (channel === 'github') {
+    return [directUrl];
+  }
+
+  const configuredMirrors = (manifest?.apk_mirror_urls ?? [])
+    .map((item) => buildMirrorCandidate(item, directUrl))
+    .filter(Boolean);
+  const mirrorUrls = dedupeUrls(
+    configuredMirrors.length > 0
+      ? configuredMirrors
+      : DEFAULT_APK_MIRROR_PREFIXES.map((prefix) => `${prefix}${directUrl}`),
+  );
+
+  if (channel === 'ghproxy') {
+    return mirrorUrls.length > 0 ? mirrorUrls : [directUrl];
+  }
+
+  return dedupeUrls([...mirrorUrls, directUrl]);
 }

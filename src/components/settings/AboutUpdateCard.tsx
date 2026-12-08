@@ -26,6 +26,20 @@ import {
   type ChangelogEntry,
 } from '@/services/app-updater';
 import { detectPlatform, getPlatformRuntimeLabel } from '@/storage/platform';
+import { loadAppSettings, saveAppSettings } from '@/storage/repositories/settings.repo';
+import type { UpdateChannel } from '@/types';
+
+const UPDATE_CHANNEL_OPTIONS: Array<{ value: UpdateChannel; label: string }> = [
+  { value: 'auto', label: '自动优选' },
+  { value: 'ghproxy', label: '镜像加速' },
+  { value: 'github', label: 'GitHub 直连' },
+];
+
+const UPDATE_CHANNEL_DESCRIPTIONS: Record<UpdateChannel, string> = {
+  auto: '优先使用加速镜像，失败自动回退 GitHub 官方直链',
+  ghproxy: '优先通过公开镜像加速下载安装包（适合国内网络）',
+  github: '直接连接 GitHub Releases 官方下载通道',
+};
 
 interface AboutUpdateCardProps {
   showToast: (message: string, tone?: 'info' | 'success' | 'error') => void;
@@ -47,9 +61,11 @@ export function AboutUpdateCard({ showToast }: AboutUpdateCardProps) {
   const [changelogOpen, setChangelogOpen] = useState(false);
   const [changelogLoading, setChangelogLoading] = useState(false);
   const [changelogList, setChangelogList] = useState<ChangelogEntry[]>(FALLBACK_CHANGELOG);
+  const [updateChannel, setUpdateChannel] = useState<UpdateChannel>('auto');
 
   useEffect(() => {
     setPlatform(detectPlatform());
+    void loadAppSettings().then((s) => setUpdateChannel(s.update_channel));
     const unsubInstall = subscribePwaInstallState(setInstallSnap);
 
     if (typeof window === 'undefined' || !window.matchMedia) {
@@ -122,6 +138,13 @@ export function AboutUpdateCard({ showToast }: AboutUpdateCardProps) {
       }
     }
     openPwaInstallSheet('manual');
+  };
+
+  const handleSelectChannel = async (channel: UpdateChannel) => {
+    setUpdateChannel(channel);
+    await saveAppSettings({ update_channel: channel });
+    const label = UPDATE_CHANNEL_OPTIONS.find((item) => item.value === channel)?.label ?? channel;
+    showToast(`已切换更新渠道：${label}`, 'success');
   };
 
   const showInstallRow = !platform.isStandalonePWA && !platform.isTauri && !installSnap.isInstalled;
@@ -208,6 +231,43 @@ export function AboutUpdateCard({ showToast }: AboutUpdateCardProps) {
               </button>
             </div>
           )}
+
+          {/* 更新渠道 */}
+          <div className="flex flex-col gap-2.5 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <div className="font-medium text-slate-700 dark:text-slate-200">更新渠道</div>
+              <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                {UPDATE_CHANNEL_DESCRIPTIONS[updateChannel]}
+              </div>
+            </div>
+            <div className="inline-flex w-fit shrink-0 items-center rounded-xl border border-slate-200 bg-white p-0.5 dark:border-slate-700 dark:bg-slate-800">
+              {UPDATE_CHANNEL_OPTIONS.map((opt) => {
+                const active = updateChannel === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => void handleSelectChannel(opt.value)}
+                    style={
+                      active
+                        ? {
+                            backgroundColor: 'var(--course-accent)',
+                            color: 'var(--course-accent-contrast)',
+                          }
+                        : undefined
+                    }
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                      active
+                        ? 'shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
           {/* 立即检查更新 */}
           <div className="flex items-center justify-between gap-3 px-4 py-3 text-xs">
