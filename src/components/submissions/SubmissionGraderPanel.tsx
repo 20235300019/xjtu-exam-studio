@@ -434,7 +434,7 @@ export function SubmissionGraderPanel({
           </div>
         </button>
 
-        <div className="flex flex-wrap shrink-0 items-center gap-1.5">
+        <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
           <input
             ref={fileRef}
             type="file"

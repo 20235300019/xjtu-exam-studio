@@ -67,6 +67,67 @@ jobs:
           if ! grep -q 'android.permission.INTERNET' "$MANIFEST"; then
             sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET" \/>\n    <application/' "$MANIFEST"
           fi
+
+          # 加固 Android 状态栏安全区：显式关闭 edge-to-edge 强制穿透，避免顶栏与系统状态栏重合
+          python3 - <<'PYEOF'
+          import pathlib, re
+
+          android_main = pathlib.Path("src-tauri/gen/android/app/src/main")
+          kt_files = list(android_main.glob("java/**/MainActivity.kt"))
+          if not kt_files:
+            raise SystemExit("MainActivity.kt not found")
+
+          for kt in kt_files:
+            src = kt.read_text(encoding="utf-8")
+            # 移除可能导致状态栏穿透的 enableEdgeToEdge 调用
+            src = re.sub(r'^\s*enableEdgeToEdge\s*\([^)]*\)\s*\n', '', src, flags=re.MULTILINE)
+            src = re.sub(r'^\s*import\s+androidx\.activity\.enableEdgeToEdge\s*\n', '', src, flags=re.MULTILINE)
+
+            if "import android.os.Bundle" not in src:
+              src = re.sub(r'(package\s+[^\n]+\n)', r'\1\nimport android.os.Bundle\n', src, count=1)
+            if "import androidx.core.view.WindowCompat" not in src:
+              src = re.sub(r'(import android\.os\.Bundle\n)', r'\1import androidx.core.view.WindowCompat\n', src, count=1)
+
+            if "setDecorFitsSystemWindows" not in src:
+              if "override fun onCreate(" in src:
+                src = re.sub(
+                  r'(super\.onCreate\([^\n]*\))',
+                  r'\1\n        WindowCompat.setDecorFitsSystemWindows(window, true)',
+                  src,
+                  count=1,
+                )
+              elif re.search(r'class\s+MainActivity\s*:\s*TauriActivity\s*\(\)\s*\{', src):
+                src = re.sub(
+                  r'(class\s+MainActivity\s*:\s*TauriActivity\s*\(\)\s*\{)',
+                  r'\1\n    override fun onCreate(savedInstanceState: Bundle?) {\n        super.onCreate(savedInstanceState)\n        WindowCompat.setDecorFitsSystemWindows(window, true)\n    }\n',
+                  src,
+                  count=1,
+                )
+              else:
+                src = re.sub(
+                  r'(class\s+MainActivity\s*:\s*TauriActivity\s*\(\))',
+                  r'\1 {\n    override fun onCreate(savedInstanceState: Bundle?) {\n        super.onCreate(savedInstanceState)\n        WindowCompat.setDecorFitsSystemWindows(window, true)\n    }\n}',
+                  src,
+                  count=1,
+                )
+
+            kt.write_text(src, encoding="utf-8")
+            print(f"=== Patched {kt} ===")
+            print(src)
+
+          themes = android_main / "res/values/themes.xml"
+          if themes.exists():
+            txml = themes.read_text(encoding="utf-8")
+            txml = re.sub(
+              r'<item\s+name="android:windowTranslucentStatus">true</item>',
+              '<item name="android:windowTranslucentStatus">false</item>',
+              txml,
+            )
+            themes.write_text(txml, encoding="utf-8")
+            print("=== themes.xml ===")
+            print(txml)
+          PYEOF
+
           echo "=== AndroidManifest.xml ==="
           cat "$MANIFEST"
 
@@ -100,20 +161,30 @@ jobs:
           zipalign -f -p 4 "$RAW_APK" "$ALIGNED_APK"
 
           if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ] && [ -n "${ANDROID_KEYSTORE_PASSWORD:-}" ] && [ -n "${ANDROID_KEY_ALIAS:-}" ]; then
-            echo "Signing APK with configured release keystore Secret..."
+            echo "Signing mode: official (using configured release keystore Secret)"
             printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > /tmp/release-keystore.jks
             KEY_PASS="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
-            apksigner sign \
+            if ! apksigner sign \
               --ks /tmp/release-keystore.jks \
               --ks-pass "pass:${ANDROID_KEYSTORE_PASSWORD}" \
               --ks-key-alias "${ANDROID_KEY_ALIAS}" \
               --key-pass "pass:${KEY_PASS}" \
               --out "$SIGNED_APK" \
-              "$ALIGNED_APK"
+              "$ALIGNED_APK"; then
+              echo "Retrying apksigner with explicit --ks-type PKCS12..."
+              apksigner sign \
+                --ks /tmp/release-keystore.jks \
+                --ks-type PKCS12 \
+                --ks-pass "pass:${ANDROID_KEYSTORE_PASSWORD}" \
+                --ks-key-alias "${ANDROID_KEY_ALIAS}" \
+                --key-pass "pass:${KEY_PASS}" \
+                --out "$SIGNED_APK" \
+                "$ALIGNED_APK"
+            fi
             rm -f /tmp/release-keystore.jks
             SIGNING_MODE="official"
           else
-            echo "No release keystore Secrets configured; generating ephemeral self-signed certificate..."
+            echo "Signing mode: ephemeral (no release keystore Secrets configured)"
             keytool -genkeypair -v \
               -keystore /tmp/temp-release.jks \
               -alias xjtu-exam-studio-temp \

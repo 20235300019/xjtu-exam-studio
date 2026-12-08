@@ -161,9 +161,9 @@ export function AppShell({ courses, children }: AppShellProps) {
   const ThemeIcon = themeMode === 'light' ? Sun : themeMode === 'dark' ? Moon : Monitor;
 
   return (
-    <div className="flex min-h-[100dvh] flex-col bg-[#F4F6F8] text-slate-900 transition-colors dark:bg-[#0B1120] dark:text-slate-100">
-      {/* 顶部栏（极简减法 + 课程主题色联动 + 多课程横向滚入可视区） */}
-      <header className="no-print sticky top-0 z-30 flex items-center justify-between gap-2 bg-white/85 px-4 py-2.5 shadow-[0_1px_12px_rgba(15,23,42,0.04)] backdrop-blur-xl dark:border-b dark:border-slate-800/80 dark:bg-slate-900/85 dark:shadow-none lg:px-6">
+    <div className="flex min-h-[100dvh] flex-col overflow-x-clip bg-[#F4F6F8] text-slate-900 transition-colors dark:bg-[#0B1120] dark:text-slate-100">
+      {/* 顶部栏（极简减法 + 课程主题色联动 + 多课程横向滚入可视区 + 安全区顶部内边距） */}
+      <header className="no-print sticky top-0 z-30 flex items-center justify-between gap-2 bg-white/85 px-4 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 shadow-[0_1px_12px_rgba(15,23,42,0.04)] backdrop-blur-xl dark:border-b dark:border-slate-800/80 dark:bg-slate-900/85 dark:shadow-none lg:px-6">
         <div className="flex shrink-0 items-center gap-2">
           <div
             className="flex h-8 w-8 items-center justify-center rounded-2xl shadow-sm transition-colors sm:h-9 sm:w-9"

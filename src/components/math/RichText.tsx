@@ -57,7 +57,7 @@ export function RichText({
     return (
       <div
         ref={containerRef}
-        className={`leading-relaxed break-words whitespace-pre-wrap ${className}`}
+        className={`min-w-0 max-w-full overflow-x-clip leading-relaxed break-words whitespace-pre-wrap ${className}`}
       >
         {text}
       </div>
@@ -67,7 +67,7 @@ export function RichText({
   return (
     <div
       ref={containerRef}
-      className={`leading-relaxed break-words ${className}`}
+      className={`min-w-0 max-w-full overflow-x-clip leading-relaxed break-words ${className}`}
       dangerouslySetInnerHTML={{ __html: html }}
     />
   );

@@ -803,7 +803,7 @@ export function DailyPracticePage() {
       {/* 每日章节头图化 Hero 卡片（学科低饱和深色微渐变 + 右上角按学科切换探头挂件） */}
       <div className="pt-9 sm:pt-11">
         <div
-          className={`relative rounded-3xl bg-gradient-to-br ${heroGradient} p-6 text-white shadow-[0_12px_32px_rgba(15,23,42,0.18)] sm:p-7`}
+          className={`relative rounded-3xl bg-gradient-to-br ${heroGradient} p-4 text-white shadow-[0_12px_32px_rgba(15,23,42,0.18)] sm:p-7`}
         >
           <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-3xl">
             <div className="absolute -top-16 -right-12 h-56 w-56 rounded-full bg-white/5 blur-3xl" />
@@ -820,10 +820,10 @@ export function DailyPracticePage() {
           </div>
 
           {/* 电量档位切换条 */}
-          <div className="no-print relative z-10 mb-4 space-y-2.5 border-b border-white/10 pb-3.5 pr-20 sm:pr-28">
+          <div className="no-print relative z-10 mb-4 space-y-2.5 border-b border-white/10 pb-3.5 sm:pr-28">
             <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white/85">
+              <div className="flex w-full min-w-0 flex-wrap items-center gap-2.5 sm:w-auto">
+                <span className="inline-flex items-center gap-1.5 pr-16 text-xs font-semibold text-white/85 sm:pr-0">
                   <BatteryCharging className="h-4 w-4 text-emerald-300" />
                   电量档位
                 </span>

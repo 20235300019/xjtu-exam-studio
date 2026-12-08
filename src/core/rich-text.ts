@@ -144,7 +144,7 @@ export function renderRichTextToHtml(text: string, options?: RenderRichTextOptio
       ? `<div class="px-3 py-1 text-[11px] font-mono font-semibold uppercase tracking-wider bg-slate-200/80 text-slate-600">${escapeHtml(lang)}</div>`
       : '';
     codeBlocks.push(
-      `<div class="my-2 overflow-hidden rounded-lg border border-slate-200 bg-slate-50">${langTag}<pre class="overflow-x-auto p-3 text-xs leading-relaxed font-mono text-slate-800"><code>${escapeHtml(code.replace(/\n$/, ''))}</code></pre></div>`,
+      `<div class="my-2 max-w-full overflow-hidden rounded-lg border border-slate-200 bg-slate-50">${langTag}<pre class="max-w-full overflow-x-auto p-3 text-xs leading-relaxed font-mono text-slate-800"><code>${escapeHtml(code.replace(/\n$/, ''))}</code></pre></div>`,
     );
     return `@@CB_${idx}@@`;
   });
@@ -175,13 +175,13 @@ export function renderRichTextToHtml(text: string, options?: RenderRichTextOptio
 
   s = s.replace(/\$\$([\s\S]+?)\$\$/g, (_, expr: string) => {
     const idx = mathBlocks.length;
-    mathBlocks.push(`<div class="my-2 overflow-x-auto text-center">${renderMath(expr, true)}</div>`);
+    mathBlocks.push(`<div class="my-2 max-w-full overflow-x-auto text-center">${renderMath(expr, true)}</div>`);
     return `@@MB_${idx}@@`;
   });
 
   s = s.replace(/\\\[([\s\S]+?)\\\]/g, (_, expr: string) => {
     const idx = mathBlocks.length;
-    mathBlocks.push(`<div class="my-2 overflow-x-auto text-center">${renderMath(expr, true)}</div>`);
+    mathBlocks.push(`<div class="my-2 max-w-full overflow-x-auto text-center">${renderMath(expr, true)}</div>`);
     return `@@MB_${idx}@@`;
   });
 

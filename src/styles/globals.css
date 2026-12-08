@@ -24,7 +24,11 @@
 
 @layer base {
   html,
-  body,
+  body {
+    height: 100%;
+    overflow-x: clip;
+  }
+
   #root {
     height: 100%;
   }
@@ -129,6 +133,7 @@
 }
 
 .katex-display {
+  max-width: 100%;
   margin: 0.65rem 0;
   overflow-x: auto;
   overflow-y: hidden;

@@ -78,7 +78,7 @@ export function PlanPicker({
 
   return (
     <fieldset className={`min-w-0 border-0 p-0 m-0 ${className}`}>
-      <div className="relative grid" style={gridStyle}>
+      <div className="relative grid [--plan-gap:0.375rem] sm:[--plan-gap:0.5rem]" style={gridStyle}>
         {options.map((opt) => {
           const isSelected = opt.value === value;
           return (
@@ -95,17 +95,17 @@ export function PlanPicker({
                 className="peer sr-only"
               />
               <span
-                className={`ui-motion-control flex h-full min-h-11 flex-col justify-center rounded-2xl border px-3 py-2 pr-8 transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500/60 peer-focus-visible:ring-offset-1 ${
+                className={`ui-motion-control flex h-full min-h-11 flex-col justify-center rounded-xl border px-2 py-1.5 transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500/60 peer-focus-visible:ring-offset-1 sm:rounded-2xl sm:px-3 sm:py-2 sm:pr-8 ${
                   isSelected
                     ? 'border-transparent bg-white text-slate-900 shadow-xs'
                     : 'border-slate-200/90 bg-white/85 text-slate-700 hover:bg-white hover:text-slate-900'
                 }`}
               >
-                <span className="flex flex-wrap items-center gap-1.5">
-                  <span className="truncate text-xs font-bold">{opt.title}</span>
+                <span className="flex flex-wrap items-center gap-1 sm:gap-1.5">
+                  <span className="whitespace-nowrap text-[11px] font-bold sm:text-xs">{opt.title}</span>
                   {opt.badge && (
                     <span
-                      className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                      className={`hidden shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold sm:inline-block ${
                         isSelected
                           ? 'bg-blue-50 text-blue-700'
                           : 'bg-slate-100 text-slate-600'
@@ -116,7 +116,7 @@ export function PlanPicker({
                   )}
                 </span>
                 {opt.subtitle && (
-                  <span className="mt-0.5 truncate text-[11px] font-medium text-slate-500">
+                  <span className="mt-0.5 truncate text-[10px] font-medium text-slate-500 sm:text-[11px]">
                     {opt.subtitle}
                   </span>
                 )}
@@ -130,9 +130,9 @@ export function PlanPicker({
             ref={ringRef}
             aria-hidden="true"
             data-ready={ready ? 'true' : 'false'}
-            className="plan-ring h-full rounded-2xl border-2 border-blue-600 shadow-sm shadow-blue-600/10"
+            className="plan-ring h-full rounded-xl border-2 border-blue-600 shadow-sm shadow-blue-600/10 sm:rounded-2xl"
           >
-            <span className="absolute top-2 right-2 flex h-4.5 w-4.5 items-center justify-center rounded-full bg-blue-600 text-white shadow-2xs">
+            <span className="hidden h-4.5 w-4.5 items-center justify-center rounded-full bg-blue-600 text-white shadow-2xs sm:absolute sm:top-2 sm:right-2 sm:flex">
               <svg
                 viewBox="0 0 16 16"
                 fill="none"

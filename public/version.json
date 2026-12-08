@@ -1,9 +1,19 @@
 {
-  "latest_version": "2.1.1",
+  "latest_version": "2.1.2",
   "released_at": "2026-12-08",
   "release_notes_url": "https://github.com/20235300019/xjtu-exam-studio/releases",
   "apk_download_url": "https://github.com/20235300019/xjtu-exam-studio/releases/latest",
   "changelog": [
+    {
+      "version": "2.1.2",
+      "date": "2026-12-08",
+      "title": "Android / iPadOS / 手机端真机布局与交互专项修复",
+      "highlights": [
+        "修复 Android APK 顶栏与手机系统状态栏重合问题，原生层关闭 edge-to-edge 强制穿透并叠加前端安全区内边距双保险",
+        "修复手机端「每日练习」横向溢出空白与按钮截断，优化「标准档 / 保底档 / 自定义档」窄屏卡片排版与超长公式局部横向滚动",
+        "修复 iPadOS 划词「问 AI」浮条与系统原生「拷贝 / 翻译 / 查找」菜单重叠问题，自动避让至选区下方或底部悬浮胶囊上方并平滑跟随选区调整"
+      ]
+    },
     {
       "version": "2.1.1",
       "date": "2026-12-08",
