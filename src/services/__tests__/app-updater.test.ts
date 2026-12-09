@@ -23,7 +23,10 @@ import {
   shouldPromptUpdate,
 } from '@/services/app-updater';
 import { getPlatformRuntimeLabel } from '@/storage/platform';
-import { patchAndroidProject } from '../../../tools/android/patch-android-project.mjs';
+import {
+  patchAndroidProject,
+  patchAndroidStringsXml,
+} from '../../../tools/android/patch-android-project.mjs';
 
 function createMemoryStorage(initial: Record<string, string> = {}) {
   const map = new Map<string, string>(Object.entries(initial));
@@ -336,6 +339,16 @@ class MainActivity : TauriActivity() {
         'utf8',
       );
 
+      fs.writeFileSync(
+        path.join(valuesDir, 'strings.xml'),
+        `<resources>
+    <string name="app_name">XJTU Exam Studio</string>
+    <string name="main_activity_title">XJTU Exam Studio</string>
+</resources>
+`,
+        'utf8',
+      );
+
       const first = patchAndroidProject(mainDir);
       expect(first.authority).toBe('${applicationId}.fileprovider');
 
@@ -343,12 +356,15 @@ class MainActivity : TauriActivity() {
       const ktAfterFirst = fs.readFileSync(path.join(javaDir, 'MainActivity.kt'), 'utf8');
       const pathsXml = fs.readFileSync(path.join(mainDir, 'res/xml/apk_update_paths.xml'), 'utf8');
       const themesAfter = fs.readFileSync(path.join(valuesDir, 'themes.xml'), 'utf8');
+      const stringsAfter = fs.readFileSync(path.join(valuesDir, 'strings.xml'), 'utf8');
 
       expect(manifestAfterFirst).toContain('android.permission.INTERNET');
       expect(manifestAfterFirst).toContain('android.permission.REQUEST_INSTALL_PACKAGES');
       expect(manifestAfterFirst.match(/androidx\.core\.content\.FileProvider/g)).toHaveLength(1);
       expect(pathsXml).toContain('<cache-path name="apk_updates" path="updates/" />');
       expect(themesAfter).toContain('<item name="android:windowTranslucentStatus">false</item>');
+      expect(stringsAfter).toContain('<string name="app_name">西域刷题</string>');
+      expect(stringsAfter).toContain('<string name="main_activity_title">西域刷题</string>');
 
       expect(ktAfterFirst).not.toContain('enableEdgeToEdge');
       expect(ktAfterFirst).toContain('WindowCompat.setDecorFitsSystemWindows(window, true)');
@@ -368,6 +384,7 @@ class MainActivity : TauriActivity() {
         manifestAfterFirst,
       );
       expect(fs.readFileSync(path.join(javaDir, 'MainActivity.kt'), 'utf8')).toBe(ktAfterFirst);
+      expect(fs.readFileSync(path.join(valuesDir, 'strings.xml'), 'utf8')).toBe(stringsAfter);
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }
@@ -433,6 +450,23 @@ class MainActivity : TauriActivity()
       expect(filePaths).toContain('<files-path name="my_files" path="." />');
       expect(filePaths).toContain('<cache-path name="apk_updates" path="updates/" />');
       expect(kt).toContain('"$packageName.tauri_fileprovider"');
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('patchAndroidStringsXml updates or creates strings.xml with 西域刷题', () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'xjtu-android-strings-'));
+    try {
+      const mainDir = path.join(tmpRoot, 'app/src/main');
+      const res = patchAndroidStringsXml(mainDir);
+      expect(res.updated).toBe(true);
+      const created = fs.readFileSync(res.stringsPath, 'utf8');
+      expect(created).toContain('<string name="app_name">西域刷题</string>');
+      expect(created).toContain('<string name="main_activity_title">西域刷题</string>');
+
+      const second = patchAndroidStringsXml(mainDir);
+      expect(second.updated).toBe(false);
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     }

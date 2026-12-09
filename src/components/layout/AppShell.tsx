@@ -7,7 +7,6 @@ import {
   Cloud,
   FileSpreadsheet,
   FolderOpen,
-  Layers,
   Lightbulb,
   Loader2,
   Monitor,
@@ -165,17 +164,13 @@ export function AppShell({ courses, children }: AppShellProps) {
       {/* 顶部栏（极简减法 + 课程主题色联动 + 多课程横向滚入可视区 + 安全区顶部内边距） */}
       <header className="no-print sticky top-0 z-30 flex items-center justify-between gap-2 bg-white/85 px-4 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 shadow-[0_1px_12px_rgba(15,23,42,0.04)] backdrop-blur-xl dark:border-b dark:border-slate-800/80 dark:bg-slate-900/85 dark:shadow-none lg:px-6">
         <div className="flex shrink-0 items-center gap-2">
-          <div
-            className="flex h-8 w-8 items-center justify-center rounded-2xl shadow-sm transition-colors sm:h-9 sm:w-9"
-            style={{
-              backgroundColor: 'var(--course-accent)',
-              color: 'var(--course-accent-contrast)',
-            }}
-          >
-            <Layers className="h-4 w-4 sm:h-5 sm:w-5" />
-          </div>
+          <img
+            src={`${import.meta.env.BASE_URL}icons/pwa-192.png`}
+            alt="西域刷题"
+            className="h-8 w-8 rounded-2xl border border-slate-200/80 bg-white object-cover shadow-sm sm:h-9 sm:w-9 dark:border-slate-700"
+          />
           <h1 className="hidden whitespace-nowrap text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:block sm:text-base">
-            XJTU Exam Studio
+            西域刷题
           </h1>
         </div>
 

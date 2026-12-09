@@ -59,6 +59,7 @@ jobs:
       - name: Initialize Tauri Android project
         run: |
           npx --yes @tauri-apps/cli@^2 android init --ci
+          npx --yes @tauri-apps/cli@^2 icon src-tauri/icons/icon.png
           node tools/android/patch-android-project.mjs
           echo "=== AndroidManifest.xml ==="
           cat src-tauri/gen/android/app/src/main/AndroidManifest.xml
@@ -161,11 +162,11 @@ jobs:
           files: |
             ${{ steps.sign_apk.outputs.apk_path }}
             ${{ steps.sign_apk.outputs.latest_apk_path }}
-          name: 'XJTU Exam Studio v${{ steps.sign_apk.outputs.version }}'
+          name: '西域刷题 v${{ steps.sign_apk.outputs.version }}'
           draft: false
           append_body: true
           body: |
-            ## XJTU Exam Studio v${{ steps.sign_apk.outputs.version }} Android / 鸿蒙 APK
+            ## 西域刷题 v${{ steps.sign_apk.outputs.version }} Android / 鸿蒙 APK
 
             - **适用设备**：Android 8.0+ 及 HarmonyOS 2 / 3 / 4 安卓兼容层（64 位 `arm64-v8a` / `aarch64`）。
             - **安装文件**：`xjtu-exam-studio-v${{ steps.sign_apk.outputs.version }}-android-arm64.apk`（固定直链：`xjtu-exam-studio-android-arm64.apk`）

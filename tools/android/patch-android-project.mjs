@@ -119,6 +119,46 @@ export function patchAndroidManifest(androidMainDir) {
 }
 
 /**
+ * 覆盖 res/values/strings.xml 中的 app_name 与 main_activity_title，确保桌面与任务切换器显示中文品牌名
+ */
+export function patchAndroidStringsXml(androidMainDir, appName = '西域刷题') {
+  const stringsPath = path.join(androidMainDir, 'res/values/strings.xml');
+  const escaped = appName
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+
+  if (!fs.existsSync(stringsPath)) {
+    fs.mkdirSync(path.dirname(stringsPath), { recursive: true });
+    const content = `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">${escaped}</string>
+    <string name="main_activity_title">${escaped}</string>
+</resources>
+`;
+    fs.writeFileSync(stringsPath, content, 'utf8');
+    return { stringsPath, updated: true };
+  }
+
+  let xml = fs.readFileSync(stringsPath, 'utf8');
+  const original = xml;
+
+  for (const key of ['app_name', 'main_activity_title']) {
+    const tagRegex = new RegExp(`(<string\\s+name=["']${key}["'][^>]*>)[\\s\\S]*?(<\\/string>)`);
+    if (tagRegex.test(xml)) {
+      xml = xml.replace(tagRegex, `$1${escaped}$2`);
+    } else if (xml.includes('</resources>')) {
+      xml = xml.replace('</resources>', `    <string name="${key}">${escaped}</string>\n</resources>`);
+    }
+  }
+
+  if (xml !== original) {
+    fs.writeFileSync(stringsPath, xml, 'utf8');
+  }
+  return { stringsPath, updated: xml !== original };
+}
+
+/**
  * 关闭 themes.xml 中的半透明状态栏，防止状态栏穿透
  */
 export function patchThemesXml(androidMainDir) {
@@ -546,6 +586,7 @@ export function patchAndroidProject(androidMainDir = path.resolve(process.cwd(),
   }
 
   const { manifestPath, pathsXmlPath, authority } = patchAndroidManifest(androidMainDir);
+  const { stringsPath, updated: stringsPatched } = patchAndroidStringsXml(androidMainDir);
   const themesPatched = patchThemesXml(androidMainDir);
   const ktFiles = findMainActivityFiles(path.join(androidMainDir, 'java'));
   if (ktFiles.length === 0) {
@@ -560,6 +601,8 @@ export function patchAndroidProject(androidMainDir = path.resolve(process.cwd(),
     androidMainDir,
     manifestPath,
     pathsXmlPath,
+    stringsPath,
+    stringsPatched,
     authority,
     themesPatched,
     patchedMainActivities: ktFiles,

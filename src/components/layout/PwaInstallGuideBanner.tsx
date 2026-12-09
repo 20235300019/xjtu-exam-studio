@@ -185,7 +185,7 @@ export function PwaInstallSheet() {
     try {
       const outcome = await triggerNativePwaInstall();
       if (outcome === 'accepted') {
-        showToast('已将 XJTU Exam Studio 保存到桌面！', 'success');
+        showToast('已将 西域刷题 保存到桌面！', 'success');
         setOpen(false);
       } else if (outcome === 'dismissed') {
         markInstallPromptDismissed();
@@ -230,7 +230,7 @@ export function PwaInstallSheet() {
         </div>
         <div className="min-w-0">
           <h3 className="text-sm font-extrabold text-slate-900 dark:text-slate-100">
-            将 XJTU Exam Studio 保存到桌面
+            将 西域刷题 保存到桌面
           </h3>
           <p className="mt-0.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
             {subtitle}

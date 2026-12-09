@@ -19,8 +19,8 @@ export default defineConfig({
     VitePWA({
       registerType: 'prompt',
       manifest: {
-        name: 'XJTU Exam Studio',
-        short_name: 'Exam Studio',
+        name: '西域刷题',
+        short_name: '西域刷题',
         description: '离线优先、课程包与软件分离的全平台刷题与错题复盘工作台',
         theme_color: '#F4F6F8',
         background_color: '#F4F6F8',

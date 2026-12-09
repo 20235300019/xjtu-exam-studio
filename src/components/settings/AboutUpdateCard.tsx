@@ -321,7 +321,7 @@ export function AboutUpdateCard({ showToast }: AboutUpdateCardProps) {
                   id="changelog-modal-title"
                   className="text-sm font-bold text-slate-900 dark:text-slate-100"
                 >
-                  XJTU Exam Studio · 历史更新日志
+                  西域刷题 · 历史更新日志
                 </h3>
                 {changelogLoading && <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-400" />}
               </div>

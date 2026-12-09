@@ -52,9 +52,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: v__VERSION__
-          releaseName: 'XJTU Exam Studio v__VERSION__'
+          releaseName: '西域刷题 v__VERSION__'
           releaseBody: |
-            ## XJTU Exam Studio 桌面端发行版
+            ## 西域刷题 桌面端发行版
 
             - **Windows**：下载 `*_x64-setup.exe` 双击安装（基于系统 WebView2，安装包仅 ~15 MB）。
             - **macOS**：Apple Silicon (M1~M4) 下载 `*_aarch64.dmg`，Intel Mac 下载 `*_x64.dmg`。

@@ -177,7 +177,7 @@ export function buildPrintablePaperContentHtml(opts: PrintablePaperOptions): str
   return `
     <div class="paper-header">
       <div class="paper-top">
-        <span>XJTU Exam Studio · ${escapeHtml(opts.course?.name || opts.subtitle || '离线试卷')}</span>
+        <span>西域刷题 · ${escapeHtml(opts.course?.name || opts.subtitle || '离线试卷')}</span>
         <span class="mode-pill ${withSolutions ? 'mode-pill-sol' : 'mode-pill-pure'}">${modeBadge}</span>
       </div>
       <h1 class="paper-title">${escapeHtml(opts.title)}</h1>
@@ -646,7 +646,7 @@ export async function generatePaperPdf(
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8);
       doc.setTextColor(148, 163, 184);
-      doc.text(`${safePaperCode} · XJTU Exam Studio`, MARGIN_X, A4_H - 6);
+      doc.text(`${safePaperCode} · Xiyu Shuati`, MARGIN_X, A4_H - 6);
       doc.text(`${p} / ${totalPages}`, A4_W - MARGIN_X, A4_H - 6, { align: 'right' });
     }
 

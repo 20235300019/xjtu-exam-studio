@@ -414,7 +414,7 @@ export function LibrarySettingsPage() {
       {/* 0. 应用版本、外观主题与架构说明 */}
       <section className="flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-white px-6 py-4 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none">
         <div className="flex flex-wrap items-center gap-2.5">
-          <span className="text-sm font-bold text-slate-900 dark:text-slate-100">XJTU Exam Studio</span>
+          <span className="text-sm font-bold text-slate-900 dark:text-slate-100">西域刷题</span>
           <span
             className="rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold"
             style={{
