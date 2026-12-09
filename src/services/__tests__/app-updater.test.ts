@@ -362,6 +362,8 @@ class MainActivity : TauriActivity() {
       expect(manifestAfterFirst).toContain('android.permission.REQUEST_INSTALL_PACKAGES');
       expect(manifestAfterFirst.match(/androidx\.core\.content\.FileProvider/g)).toHaveLength(1);
       expect(pathsXml).toContain('<cache-path name="apk_updates" path="updates/" />');
+      expect(pathsXml).toContain('<external-files-path name="exported_downloads" path="." />');
+      expect(pathsXml).toContain('<cache-path name="exported_cache" path="exports/" />');
       expect(themesAfter).toContain('<item name="android:windowTranslucentStatus">false</item>');
       expect(stringsAfter).toContain('<string name="app_name">西域刷题</string>');
       expect(stringsAfter).toContain('<string name="main_activity_title">西域刷题</string>');
@@ -370,6 +372,20 @@ class MainActivity : TauriActivity() {
       expect(ktAfterFirst).toContain('WindowCompat.setDecorFitsSystemWindows(window, true)');
       expect(ktAfterFirst).toContain('override fun onWebViewCreate(webView: WebView)');
       expect(ktAfterFirst).toContain('__XJTU_ANDROID_UPDATER__');
+      expect(ktAfterFirst).toContain('__XJTU_ANDROID_FILE__');
+      expect(ktAfterFirst).toContain('private class AndroidFileBridge');
+      expect(ktAfterFirst).toContain('fun beginSaveFile(fileName: String, mimeType: String): String');
+      expect(ktAfterFirst).toContain('fun appendSaveChunk(token: String, base64Chunk: String): String');
+      expect(ktAfterFirst).toContain('fun finishSaveFile(token: String): String');
+      expect(ktAfterFirst).toContain('fun openFile(uriString: String, mimeType: String): String');
+      expect(ktAfterFirst).toContain('fun shareFile(uriString: String, mimeType: String, title: String): String');
+      expect(ktAfterFirst).toContain('MediaStore.Downloads.EXTERNAL_CONTENT_URI');
+      expect(ktAfterFirst).toContain('Environment.DIRECTORY_DOWNLOADS + "/西域刷题"');
+      expect(ktAfterFirst).toContain('import android.provider.MediaStore');
+      expect(ktAfterFirst).toContain('import android.util.Base64');
+      expect(ktAfterFirst).toContain('import android.content.ActivityNotFoundException');
+      expect(ktAfterFirst).toContain('import android.content.ContentValues');
+      expect(ktAfterFirst).toContain('import android.os.Environment');
       expect(ktAfterFirst).toContain('@JavascriptInterface');
       expect(ktAfterFirst).toContain('fun isSupported(): Boolean');
       expect(ktAfterFirst).toContain('fun downloadAndInstall(url: String, fileName: String)');
@@ -383,7 +399,12 @@ class MainActivity : TauriActivity() {
       expect(fs.readFileSync(path.join(mainDir, 'AndroidManifest.xml'), 'utf8')).toBe(
         manifestAfterFirst,
       );
+      expect(fs.readFileSync(path.join(mainDir, 'res/xml/apk_update_paths.xml'), 'utf8')).toBe(
+        pathsXml,
+      );
       expect(fs.readFileSync(path.join(javaDir, 'MainActivity.kt'), 'utf8')).toBe(ktAfterFirst);
+      expect(ktAfterFirst.match(/private class AndroidFileBridge/g)).toHaveLength(1);
+      expect(ktAfterFirst.match(/__XJTU_ANDROID_FILE__/g)).toHaveLength(1);
       expect(fs.readFileSync(path.join(valuesDir, 'strings.xml'), 'utf8')).toBe(stringsAfter);
     } finally {
       fs.rmSync(tmpRoot, { recursive: true, force: true });

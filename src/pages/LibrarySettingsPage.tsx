@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   ArchiveRestore,
@@ -84,6 +84,80 @@ const ScheduleEditorModal = lazy(() =>
   })),
 );
 
+interface CollapsibleSettingCardProps {
+  title: string;
+  subtitle?: string;
+  icon?: ReactNode;
+  badge?: string;
+  badgeTone?: 'neutral' | 'emerald';
+  sectionClassName?: string;
+  defaultExpanded?: boolean;
+  children: ReactNode;
+}
+
+function CollapsibleSettingCard({
+  title,
+  subtitle,
+  icon,
+  badge,
+  badgeTone = 'neutral',
+  sectionClassName,
+  defaultExpanded = false,
+  children,
+}: CollapsibleSettingCardProps) {
+  const [expanded, setExpanded] = useState(defaultExpanded);
+
+  return (
+    <section
+      className={
+        sectionClassName ??
+        'rounded-3xl bg-white shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none'
+      }
+    >
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        aria-expanded={expanded}
+        className="flex w-full items-center justify-between gap-3 rounded-3xl px-5 py-4 text-left transition hover:bg-slate-50/70 dark:hover:bg-slate-800/40 sm:px-6"
+      >
+        <div className="min-w-0 flex-1">
+          <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+            {icon}
+            <span className="truncate">{title}</span>
+          </h3>
+          {expanded && subtitle && (
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{subtitle}</p>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {badge && (
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                badgeTone === 'emerald'
+                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                  : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+              }`}
+            >
+              {badge}
+            </span>
+          )}
+          {expanded ? (
+            <ChevronUp className="h-4 w-4 text-slate-400" />
+          ) : (
+            <ChevronDown className="h-4 w-4 text-slate-400" />
+          )}
+        </div>
+      </button>
+
+      {expanded && (
+        <div className="space-y-4 border-t border-slate-100 px-5 pt-4 pb-5 dark:border-slate-800 sm:px-6 sm:pb-6">
+          {children}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function LibrarySettingsPage() {
   const { activeCourseId, setActiveCourseId, showToast } = useAppStore();
   const packInputRef = useRef<HTMLInputElement | null>(null);
@@ -105,9 +179,6 @@ export function LibrarySettingsPage() {
   const [syncing, setSyncing] = useState(false);
   const [packUrl, setPackUrl] = useState('');
   const [batchJsonText, setBatchJsonText] = useState('');
-  const [showJsonImport, setShowJsonImport] = useState(false);
-  const [showSyncSettings, setShowSyncSettings] = useState(false);
-  const [showV2Switches, setShowV2Switches] = useState(false);
   const [scheduleEditorOpen, setScheduleEditorOpen] = useState(false);
   const [v2CourseId, setV2CourseId] = useState('');
   const [exportModal, setExportModal] = useState<{
@@ -144,6 +215,7 @@ export function LibrarySettingsPage() {
     targetCourseChapters,
     targetCoursePrefs.chapter_order,
   );
+  const isIosBrowserTab = detectPlatform().isIOS && !isStandalone;
 
   useEffect(() => {
     loadAppSettings().then(setSettings);
@@ -410,9 +482,9 @@ export function LibrarySettingsPage() {
   };
 
   return (
-    <div className="space-y-6">
-      {/* 0. 应用版本、外观主题与架构说明 */}
-      <section className="flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-white px-6 py-4 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none">
+    <div className="space-y-4">
+      {/* 0. 应用版本与外观主题（极简常驻顶栏） */}
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-white px-5 py-3.5 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none sm:px-6">
         <div className="flex flex-wrap items-center gap-2.5">
           <span className="text-sm font-bold text-slate-900 dark:text-slate-100">西域刷题</span>
           <span
@@ -423,9 +495,6 @@ export function LibrarySettingsPage() {
             }}
           >
             v{normalizeVersion(APP_VERSION)}
-          </span>
-          <span className="hidden text-xs text-slate-500 dark:text-slate-400 sm:inline">
-            离线优先 · 课程包分离 · AI 划词批改 · 多端 WebDAV 同步
           </span>
         </div>
         <div className="flex items-center gap-2">
@@ -469,14 +538,16 @@ export function LibrarySettingsPage() {
       </section>
 
       {/* 0.2 刷题偏好设置 */}
-      <section className="rounded-3xl bg-white px-6 py-4 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none">
+      <CollapsibleSettingCard
+        title="刷题偏好"
+        subtitle="「粗心」快速打卡时跳过错因胶囊弹窗，直接入库并弹出轻量提示（「卡顿」与「不会」仍弹窗记录错因）。"
+        icon={<SlidersHorizontal className="h-4 w-4 shrink-0" style={{ color: 'var(--course-accent-fg)' }} />}
+        badge={settings.skip_careless_reason_modal ? '粗心不弹窗：已开启' : '粗心不弹窗：已关闭'}
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">刷题偏好</h2>
-            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              「粗心」快速打卡时跳过错因胶囊弹窗，直接入库并弹出轻量提示（「卡顿」与「不会」仍弹窗记录错因）。
-            </p>
-          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            开启后，点击「粗心」按钮将跳过错因选择弹窗以加快刷题节奏。
+          </p>
           <button
             type="button"
             role="switch"
@@ -510,13 +581,14 @@ export function LibrarySettingsPage() {
             </span>
           </button>
         </div>
-      </section>
+      </CollapsibleSettingCard>
 
       {/* 0.5 选课中心（在线课程包索引与批量安装/升级） */}
       <CourseCatalogCenter
         catalogUrl={settings.catalog_url}
         proxyUrl={settings.materials_proxy_url}
         installedCourses={courses}
+        defaultExpanded={false}
         onSaveCatalogUrl={async (nextUrl) => {
           const saved = await saveAppSettings({ catalog_url: nextUrl });
           setSettings(saved);
@@ -530,61 +602,37 @@ export function LibrarySettingsPage() {
       />
 
       {/* 0.6 周排班 & 导入课表（独立轻量快捷入口，主入口在复习总览首页） */}
-      <section className="flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-white px-6 py-4 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none">
-        <div className="flex items-center gap-2.5">
-          <CalendarDays className="h-4 w-4 shrink-0" style={{ color: 'var(--course-accent-fg)' }} />
-          <div>
-            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-              周排班 &amp; 导入课表
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {scheduleProfile
-                ? `当前方案：${scheduleProfile.name}（主入口位于「复习总览 & 排班」首页）`
-                : '尚未设置周排班，可一键智能排班或导入高校 .ics / AI 截图课表。'}
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => setScheduleEditorOpen(true)}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-        >
-          <CalendarDays className="h-3.5 w-3.5" style={{ color: 'var(--course-accent-fg)' }} />
-          {scheduleProfile ? '调整周排班' : '立即排班 / 导入课表'}
-        </button>
-      </section>
-
-      {/* 0.7 学习进度与章节校准（已学门控 / 章节顺序 / 自定义题量） */}
-      <section className="rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
-              <SlidersHorizontal className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-              学习进度与章节校准（已学门控 / 章节顺序 / 自定义题量）
-            </h3>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              默认全章节开放、开箱即刷；可按课程独立开启「已学进度门控」、校准教材章节顺序或设定「自定义档」默认题量。
-            </p>
-          </div>
+      <CollapsibleSettingCard
+        title="周排班 & 导入课表"
+        subtitle="主入口位于「复习总览 & 排班」首页，也可在此快捷调整单双周排班或导入课表。"
+        icon={<CalendarDays className="h-4 w-4 shrink-0" style={{ color: 'var(--course-accent-fg)' }} />}
+        badge={scheduleProfile ? scheduleProfile.name : '未配置'}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {scheduleProfile
+              ? `当前方案：${scheduleProfile.name}（主入口位于「复习总览 & 排班」首页）`
+              : '尚未设置周排班，可一键智能排班或导入高校 .ics / AI 截图课表。'}
+          </p>
           <button
             type="button"
-            onClick={() => setShowV2Switches((v) => !v)}
-            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            onClick={() => setScheduleEditorOpen(true)}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
           >
-            {showV2Switches ? (
-              <>
-                收起 <ChevronUp className="h-3.5 w-3.5" />
-              </>
-            ) : (
-              <>
-                展开配置 <ChevronDown className="h-3.5 w-3.5" />
-              </>
-            )}
+            <CalendarDays className="h-3.5 w-3.5" style={{ color: 'var(--course-accent-fg)' }} />
+            {scheduleProfile ? '调整周排班' : '立即排班 / 导入课表'}
           </button>
         </div>
+      </CollapsibleSettingCard>
 
-        {showV2Switches && (
-          <div className="mt-4 space-y-4 border-t border-slate-100 pt-4 dark:border-slate-800">
+      {/* 0.7 学习进度与章节校准（已学门控 / 章节顺序 / 自定义题量） */}
+      <CollapsibleSettingCard
+        title="学习进度与章节校准"
+        subtitle="默认全章节开放、开箱即刷；可按课程独立开启「已学进度门控」、校准教材章节顺序或设定「自定义档」默认题量。"
+        icon={<SlidersHorizontal className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />}
+        badge={courses.length > 0 ? `${courses.length} 门课程` : '未装课程'}
+      >
+        <div className="space-y-4">
             {courses.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
                 请先导入至少一个课程包，再配置课程级进度门控与题量偏好。
@@ -746,54 +794,47 @@ export function LibrarySettingsPage() {
                 />
               </>
             )}
-          </div>
-        )}
-      </section>
+        </div>
+      </CollapsibleSettingCard>
 
       {/* 1. 课程包管理（本地多选 + URL 订阅） */}
-      <section className="rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-slate-100">
-              <Package className="h-4 w-4" style={{ color: 'var(--course-accent-fg)' }} />
-              本地课程包管理（.examhub）
-            </h2>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              支持本地多选导入与 URL 订阅更新；升级同 ID 课程包绝不覆盖个人刷题记录。
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {/* iPadOS Safari 对未注册的自定义后缀使用 accept 会把文件置灰，故不限制 accept，交由前端解析器校验 */}
-            <input
-              ref={packInputRef}
-              type="file"
-              multiple
-              className="hidden"
-              onChange={(e) => handlePackFilesChange(e.target.files)}
-            />
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => packInputRef.current?.click()}
-              style={{
-                backgroundColor: 'var(--course-accent)',
-                color: 'var(--course-accent-contrast)',
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition hover:opacity-90 disabled:opacity-50"
-            >
-              <Upload className="h-3.5 w-3.5" />
-              导入 .examhub（可多选）
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={handleLoadDemo}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-            >
-              <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-              载入 5 题演示包
-            </button>
-          </div>
+      <CollapsibleSettingCard
+        title="本地课程包管理（.examhub）"
+        subtitle="支持本地多选导入与 URL 订阅更新；升级同 ID 课程包绝不覆盖个人刷题记录。"
+        icon={<Package className="h-4 w-4 shrink-0" style={{ color: 'var(--course-accent-fg)' }} />}
+        badge={`已装 ${courses.length} 门`}
+      >
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {/* iPadOS Safari 对未注册的自定义后缀使用 accept 会把文件置灰，故不限制 accept，交由前端解析器校验 */}
+          <input
+            ref={packInputRef}
+            type="file"
+            multiple
+            className="hidden"
+            onChange={(e) => handlePackFilesChange(e.target.files)}
+          />
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => packInputRef.current?.click()}
+            style={{
+              backgroundColor: 'var(--course-accent)',
+              color: 'var(--course-accent-contrast)',
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition hover:opacity-90 disabled:opacity-50"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            导入 .examhub（可多选）
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleLoadDemo}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+          >
+            <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+            载入 5 题演示包
+          </button>
         </div>
 
         {/* URL 一键订阅导入栏 */}
@@ -876,46 +917,42 @@ export function LibrarySettingsPage() {
             </div>
           )}
         </div>
-      </section>
+      </CollapsibleSettingCard>
 
       {/* 2. 个人进度备份与多端合并 (.examhub-backup) */}
-      <section className="rounded-3xl bg-gradient-to-br from-emerald-50/75 via-white to-teal-50/45 p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-emerald-900/40 dark:from-emerald-950/35 dark:via-slate-900 dark:to-teal-950/25 dark:shadow-none">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
-              <ArchiveRestore className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-              个人进度备份与多端合并（.examhub-backup）
-            </h3>
-            <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-              包含作答历史、错因标签、收藏、AI 笔记、自组卷、计划打卡与单双周排班（不含 API Key），导入按 UUID 智能合并。
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              ref={backupInputRef}
-              type="file"
-              className="hidden"
-              onChange={(e) => handleBackupImport(e.target.files?.[0])}
-            />
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => backupInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-            >
-              <Upload className="h-3.5 w-3.5" />
-              导入 / 合并 .examhub-backup
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={handleBackupExport}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-white px-4 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
-            >
-              <Download className="h-3.5 w-3.5" />
-              导出当前设备进度包
-            </button>
-          </div>
+      <CollapsibleSettingCard
+        title="个人进度备份与多端合并（.examhub-backup）"
+        subtitle="包含作答历史、错因标签、收藏、AI 笔记、自组卷、计划打卡与单双周排班（不含 API Key），导入按 UUID 智能合并。"
+        icon={<ArchiveRestore className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />}
+        badge={`${totalAttempts} 条作答`}
+        badgeTone="emerald"
+        sectionClassName="rounded-3xl bg-gradient-to-br from-emerald-50/75 via-white to-teal-50/45 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-emerald-900/40 dark:from-emerald-950/35 dark:via-slate-900 dark:to-teal-950/25 dark:shadow-none"
+      >
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <input
+            ref={backupInputRef}
+            type="file"
+            className="hidden"
+            onChange={(e) => handleBackupImport(e.target.files?.[0])}
+          />
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => backupInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            导入 / 合并 .examhub-backup
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleBackupExport}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-white px-4 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
+          >
+            <Download className="h-3.5 w-3.5" />
+            导出当前设备进度包
+          </button>
         </div>
 
         <div className="mt-4 grid grid-cols-3 gap-3 text-center">
@@ -973,7 +1010,7 @@ export function LibrarySettingsPage() {
           </div>
         </div>
 
-        {storageStatus && (storageStatus.persisted || !isStandalone) && (
+        {storageStatus && (storageStatus.persisted || isIosBrowserTab) && (
           <div
             className={`mt-3 rounded-xl border px-3.5 py-2 text-xs ${
               storageStatus.persisted
@@ -992,19 +1029,15 @@ export function LibrarySettingsPage() {
             )}
           </div>
         )}
-      </section>
+      </CollapsibleSettingCard>
 
       {/* 3A. AI 助教跳转目标设置（纯本机生效，无需 API Key 与云同步） */}
-      <section className="space-y-4 rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none">
-        <div>
-          <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
-            <Sparkles className="h-4 w-4" style={{ color: 'var(--course-accent-fg)' }} />
-            AI 助教跳转目标设置（纯本机生效 · 不强绑 API Key）
-          </h3>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            选择跳转到 Gemini、DeepSeek、ChatGPT、Kimi、豆包等网页版或本机 App，配置仅保存在当前设备。
-          </p>
-        </div>
+      <CollapsibleSettingCard
+        title="AI 助教跳转目标设置"
+        subtitle="选择跳转到 DeepSeek、Gemini、ChatGPT、Kimi、豆包等网页版或本机 App，配置仅保存在当前设备。"
+        icon={<Sparkles className="h-4 w-4 shrink-0" style={{ color: 'var(--course-accent-fg)' }} />}
+        badge={`当前：${settings.ai_target_label || 'DeepSeek'}`}
+      >
 
         <div className="space-y-3.5 rounded-xl border border-slate-100 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/60">
           {/* 三态跳转模式选择器 */}
@@ -1027,7 +1060,7 @@ export function LibrarySettingsPage() {
                       ai_launch_mode: item.id,
                       ai_target_label:
                         prev.ai_target_label ||
-                        (item.id === 'ios_shortcut' ? '快捷指令' : 'Gemini'),
+                        (item.id === 'ios_shortcut' ? '快捷指令' : 'DeepSeek'),
                     }))
                   }
                   className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
@@ -1089,7 +1122,7 @@ export function LibrarySettingsPage() {
                   type="text"
                   value={settings.gemini_app_url}
                   onChange={(e) => setSettings({ ...settings, gemini_app_url: e.target.value })}
-                  placeholder="https://gemini.google.com/app"
+                  placeholder="https://chat.deepseek.com/"
                   className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
                 />
               </label>
@@ -1191,58 +1224,27 @@ export function LibrarySettingsPage() {
             </button>
           </div>
         </div>
-      </section>
+      </CollapsibleSettingCard>
 
       {/* 3B. 坚果云 WebDAV 云同步 & 双学辅跨域代理（进阶可选，默认收起） */}
-      <section className="rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
-              <HardDrive className="h-4 w-4 text-slate-600 dark:text-slate-400" />
-              坚果云 WebDAV 云同步 &amp; 双学辅跨域代理（进阶可选）
-            </h3>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              仅需多端自动同步进度，或在网页/PWA 中启用双学辅在线代理时再填写；单设备离线使用可跳过本区，用上方 <code className="font-mono">.examhub-backup</code> 本地备份即可。
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {settings.last_sync_at ? (
-              <span className="shrink-0 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
-                上次同步：{settings.last_sync_at.slice(0, 16).replace('T', ' ')}
-              </span>
-            ) : (
-              <span
-                className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium ${
-                  settings.webdav_username.trim() || settings.materials_proxy_url.trim()
-                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                    : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
-                }`}
-              >
-                {settings.webdav_username.trim() || settings.materials_proxy_url.trim()
-                  ? '已配置'
-                  : '未配置'}
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={() => setShowSyncSettings((v) => !v)}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-            >
-              {showSyncSettings ? (
-                <>
-                  收起 <ChevronUp className="h-3.5 w-3.5" />
-                </>
-              ) : (
-                <>
-                  展开配置 <ChevronDown className="h-3.5 w-3.5" />
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-
-        {showSyncSettings && (
-          <div className="mt-4 space-y-4 border-t border-slate-100 pt-4 dark:border-slate-800">
+      <CollapsibleSettingCard
+        title="坚果云 WebDAV 云同步 & 双学辅跨域代理"
+        subtitle="仅需多端自动同步进度，或在网页/PWA 中启用双学辅在线代理时再填写；单设备离线使用可跳过本区，用上方 .examhub-backup 本地备份即可。"
+        icon={<HardDrive className="h-4 w-4 shrink-0 text-slate-600 dark:text-slate-400" />}
+        badge={
+          settings.last_sync_at
+            ? `上次同步：${settings.last_sync_at.slice(0, 16).replace('T', ' ')}`
+            : settings.webdav_username.trim() || settings.materials_proxy_url.trim()
+              ? '已配置'
+              : '未配置'
+        }
+        badgeTone={
+          settings.last_sync_at || settings.webdav_username.trim() || settings.materials_proxy_url.trim()
+            ? 'emerald'
+            : 'neutral'
+        }
+      >
+        <div className="space-y-4">
             {/* 代理 + WebDAV 云同步配置 */}
             <div className="grid grid-cols-1 gap-3.5 rounded-xl border border-slate-100 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/60 sm:grid-cols-2">
           <label className="col-span-full space-y-1 text-xs font-medium text-slate-700">
@@ -1360,48 +1362,36 @@ export function LibrarySettingsPage() {
                 保存并立即双向云同步
               </button>
             </div>
-          </div>
-        )}
-      </section>
+        </div>
+      </CollapsibleSettingCard>
 
       {/* 4. 开发者工具：JSON 批量批改入库 */}
-      <section className="rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none">
-        <div className="flex items-center justify-between">
-          <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
-            <FileJson className="h-4 w-4 text-slate-600 dark:text-slate-400" />
-            批改 JSON / AI 笔记归档快捷导入（兼容 AGY 批改与 [XJTU_QA_ARCHIVE]）
-          </h3>
+      <CollapsibleSettingCard
+        title="批改 JSON / AI 笔记归档快捷导入"
+        subtitle="兼容 AGY 批改 JSON 与单题追问归档块 [XJTU_QA_ARCHIVE]..."
+        icon={<FileJson className="h-4 w-4 shrink-0 text-slate-600 dark:text-slate-400" />}
+        badge="快捷导入"
+      >
+        <div className="space-y-2.5">
+          <textarea
+            rows={5}
+            value={batchJsonText}
+            onChange={(e) => setBatchJsonText(e.target.value)}
+            placeholder='粘贴批改 JSON（如 { "plan_id": "LA-W11-D1", "records": [...] }）或单题追问归档块 [XJTU_QA_ARCHIVE]...[/XJTU_QA_ARCHIVE]'
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-xs text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:bg-slate-900"
+          />
           <button
             type="button"
-            onClick={() => setShowJsonImport((v) => !v)}
-            className="text-xs font-semibold hover:underline"
-            style={{ color: 'var(--course-accent-fg)' }}
+            onClick={handleBatchJsonGrading}
+            className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600"
           >
-            {showJsonImport ? '收起' : '展开粘贴框'}
+            解析并写入本地库
           </button>
         </div>
-        {showJsonImport && (
-          <div className="mt-3 space-y-2.5">
-            <textarea
-              rows={5}
-              value={batchJsonText}
-              onChange={(e) => setBatchJsonText(e.target.value)}
-              placeholder='粘贴批改 JSON（如 { "plan_id": "LA-W11-D1", "records": [...] }）或单题追问归档块 [XJTU_QA_ARCHIVE]...[/XJTU_QA_ARCHIVE]'
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-xs text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:bg-slate-900"
-            />
-            <button
-              type="button"
-              onClick={handleBatchJsonGrading}
-              className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600"
-            >
-              解析并写入本地库
-            </button>
-          </div>
-        )}
-      </section>
+      </CollapsibleSettingCard>
 
       {/* 5. 关于与更新（版本号 / 更新日志 / 项目主页 / 桌面安装 / 检查更新） */}
-      <AboutUpdateCard showToast={showToast} />
+      <AboutUpdateCard showToast={showToast} collapsible defaultExpanded={false} />
 
       {exportModal && (
         <div

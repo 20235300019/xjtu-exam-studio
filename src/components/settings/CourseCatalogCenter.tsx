@@ -40,6 +40,7 @@ interface CourseCatalogCenterProps {
   onBatchInstalled?: (firstCourseId?: string) => void;
   showToast: (message: string, tone?: 'info' | 'success' | 'error') => void;
   hideCollapseToggle?: boolean;
+  defaultExpanded?: boolean;
 }
 
 function formatSizeKb(sizeBytes: number): string {
@@ -68,8 +69,9 @@ export function CourseCatalogCenter({
   onBatchInstalled,
   showToast,
   hideCollapseToggle = false,
+  defaultExpanded = true,
 }: CourseCatalogCenterProps) {
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(!defaultExpanded);
   const [showSourceEditor, setShowSourceEditor] = useState(false);
   const [urlInput, setUrlInput] = useState(catalogUrl);
   const [loading, setLoading] = useState(false);
@@ -322,12 +324,47 @@ export function CourseCatalogCenter({
   return (
     <section
       id="course-catalog-center"
-      className="rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none sm:p-6"
+      className="rounded-3xl bg-white shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none"
     >
       {/* 标题与折叠控制 */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="flex items-center gap-2 text-base font-bold text-slate-900 dark:text-slate-100">
+      {!hideCollapseToggle ? (
+        <button
+          type="button"
+          onClick={() => setCollapsed((v) => !v)}
+          aria-expanded={!collapsed}
+          className="flex w-full items-center justify-between gap-3 rounded-3xl px-5 py-4 text-left transition hover:bg-slate-50/70 dark:hover:bg-slate-800/40 sm:px-6"
+        >
+          <div className="min-w-0 flex-1">
+            <h2 className="flex flex-wrap items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+              <CloudDownload className="h-4 w-4 shrink-0" style={{ color: 'var(--course-accent-fg)' }} />
+              <span>选课中心（在线课程包索引）</span>
+              {upgradableCount > 0 && (
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                  {upgradableCount} 门可升级
+                </span>
+              )}
+            </h2>
+            {!collapsed && (
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                按学科分类批量选课安装与无损版本升级（个人作答记录、错题与笔记 100% 保留）。
+              </p>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+              已装 {installedCourses.length} 门
+            </span>
+            {collapsed ? (
+              <ChevronDown className="h-4 w-4 text-slate-400" />
+            ) : (
+              <ChevronUp className="h-4 w-4 text-slate-400" />
+            )}
+          </div>
+        </button>
+      ) : (
+        <div className="px-5 pt-5 sm:px-6 sm:pt-6">
+          <h2 className="flex flex-wrap items-center gap-2 text-base font-bold text-slate-900 dark:text-slate-100">
             <CloudDownload className="h-4.5 w-4.5" style={{ color: 'var(--course-accent-fg)' }} />
             选课中心（在线课程包索引）
             {upgradableCount > 0 && (
@@ -340,28 +377,10 @@ export function CourseCatalogCenter({
             按学科分类批量选课安装与无损版本升级（个人作答记录、错题与笔记 100% 保留）。
           </p>
         </div>
-
-        {!hideCollapseToggle && (
-          <button
-            type="button"
-            onClick={() => setCollapsed((v) => !v)}
-            className="inline-flex min-h-9 touch-manipulation items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-          >
-            {collapsed ? (
-              <>
-                展开选课中心 <ChevronDown className="h-3.5 w-3.5" />
-              </>
-            ) : (
-              <>
-                收起 <ChevronUp className="h-3.5 w-3.5" />
-              </>
-            )}
-          </button>
-        )}
-      </div>
+      )}
 
       {!collapsed && (
-        <div className="mt-4 space-y-4">
+        <div className={`space-y-4 px-5 pb-5 sm:px-6 sm:pb-6 ${hideCollapseToggle ? 'mt-4' : 'border-t border-slate-100 pt-4 dark:border-slate-800'}`}>
           {/* 顶部题库源状态栏（默认弱化/折叠原始 URL 输入框，突出选课体验） */}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/75 bg-slate-50/70 px-3.5 py-2 dark:border-slate-800 dark:bg-slate-800/50">
             <div className="flex min-w-0 items-center gap-2 text-xs text-slate-600 dark:text-slate-300">

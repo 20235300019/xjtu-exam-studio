@@ -2,6 +2,7 @@ import katexCssText from 'katex/dist/katex.min.css?raw';
 import type { ExportScope } from '@/core/study-scheduler';
 import { renderRichTextToHtml } from '@/core/rich-text';
 import { useAppStore } from '@/stores/useAppStore';
+import { getAndroidFileBridge, saveBlobLocally } from '@/services/local-file-saver';
 import type { InstalledCourseRecord, QuestionRecord, SectionTag } from '@/types';
 
 const TYPE_LABELS: Record<string, string> = {
@@ -675,18 +676,18 @@ export async function generatePaperPdf(
   }
 }
 
-/** 直接下载任意二进制文件到本地（延长 Blob URL 生命周期，避免 iPad/大文件下载中断） */
+/** 直接下载任意二进制文件到本地（Android APK 自动落盘至 Download/西域刷题/，其余端走浏览器下载） */
 export function downloadBlobFile(blob: Blob, fileName: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fileName;
-  a.rel = 'noopener';
-  a.style.display = 'none';
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  const hasAndroidBridge = getAndroidFileBridge() !== null;
+  void saveBlobLocally(blob, fileName, blob.type || undefined).then((res) => {
+    if (!hasAndroidBridge) return;
+    const { showToast } = useAppStore.getState();
+    if (res.ok) {
+      showToast(`已保存至手机本地：${res.displayPath}`, 'success');
+    } else {
+      showToast(`保存失败：${res.error || '请重试'}`, 'error');
+    }
+  });
 }
 
 /** 判断当前浏览器是否支持通过原生系统分享面板共享 .pdf 文件 */

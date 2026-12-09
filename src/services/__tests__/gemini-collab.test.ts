@@ -32,8 +32,9 @@ describe('本机 Gemini App 协同批改辅助模块单测', () => {
     course_id: 'demo-math',
   };
 
-  it('默认配置中包含 Gemini App 跳转地址', () => {
-    expect(DEFAULT_APP_SETTINGS.gemini_app_url).toBe('https://gemini.google.com/app');
+  it('新用户默认配置中包含国内免梯子 DeepSeek 跳转地址', () => {
+    expect(DEFAULT_APP_SETTINGS.gemini_app_url).toBe('https://chat.deepseek.com/');
+    expect(DEFAULT_APP_SETTINGS.ai_target_label).toBe('DeepSeek');
   });
 
   it('预生成指令文本包含卷子 ID、学科、筛选后题目答案及四档 JSON 格式要求', () => {
@@ -305,5 +306,14 @@ pitfall_tag: 无
     expect(legacyScheme.ai_launch_mode).toBe('native_scheme');
     expect(legacyScheme.ai_native_uri).toBe('doubao://chat');
     expect(legacyScheme.ai_target_label).toBe('豆包');
+
+    // 5. 老用户已保存的 Gemini 配置不被新默认值覆盖
+    const existingGemini = migrateLegacyAiSettings({
+      gemini_app_url: 'https://gemini.google.com/app',
+      ai_launch_mode: 'web',
+      ai_target_label: 'Gemini',
+    });
+    expect(existingGemini.gemini_app_url).toBe('https://gemini.google.com/app');
+    expect(existingGemini.ai_target_label).toBe('Gemini');
   });
 });

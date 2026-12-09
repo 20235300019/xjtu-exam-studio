@@ -1,6 +1,6 @@
 {
-  "latest_version": "2.1.4",
-  "released_at": "2026-12-09",
+  "latest_version": "2.1.5",
+  "released_at": "2026-12-10",
   "release_notes_url": "https://github.com/20235300019/xjtu-exam-studio/releases",
   "apk_download_url": "https://github.com/20235300019/xjtu-exam-studio/releases/latest/download/xjtu-exam-studio-android-arm64.apk",
   "apk_mirror_urls": [
@@ -8,6 +8,17 @@
     "https://mirror.ghproxy.com/https://github.com/20235300019/xjtu-exam-studio/releases/latest/download/xjtu-exam-studio-android-arm64.apk"
   ],
   "changelog": [
+    {
+      "version": "2.1.5",
+      "date": "2026-12-10",
+      "title": "安卓/鸿蒙真实本地落盘、设置页全收起与默认 AI 切换 DeepSeek",
+      "highlights": [
+        "修复安卓/鸿蒙 APK 导出 PDF、离线 HTML 与个人备份直存手机「下载/西域刷题」文件夹，并支持一键打开 PDF 与系统分享",
+        "移除 PDF 导出弹窗中的个人网盘专属文案，全面适配深色模式",
+        "设置页全功能卡片默认收起并展示状态摘要徽章，修复 iPad Safari 缓存提醒在安卓/电脑端误显示的问题",
+        "新用户默认 AI 助教切换为国内免梯子 DeepSeek，老用户已保存配置 100% 保留"
+      ]
+    },
     {
       "version": "2.1.4",
       "date": "2026-12-09",

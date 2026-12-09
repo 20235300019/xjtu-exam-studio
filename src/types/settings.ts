@@ -29,9 +29,9 @@ export interface AppSettings {
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   theme_mode: 'system',
-  gemini_app_url: 'https://gemini.google.com/app',
+  gemini_app_url: 'https://chat.deepseek.com/',
   ai_launch_mode: 'web',
-  ai_target_label: 'Gemini',
+  ai_target_label: 'DeepSeek',
   ai_shortcut_name: '',
   ai_native_uri: '',
   materials_proxy_url: '',

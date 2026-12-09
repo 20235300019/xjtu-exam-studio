@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Download,
   ExternalLink,
   History,
@@ -19,6 +21,7 @@ import {
 import {
   APP_VERSION,
   checkForAppUpdates,
+  compareAppVersions,
   FALLBACK_CHANGELOG,
   fetchVersionManifest,
   normalizeVersion,
@@ -43,6 +46,8 @@ const UPDATE_CHANNEL_DESCRIPTIONS: Record<UpdateChannel, string> = {
 
 interface AboutUpdateCardProps {
   showToast: (message: string, tone?: 'info' | 'success' | 'error') => void;
+  collapsible?: boolean;
+  defaultExpanded?: boolean;
 }
 
 function getRuntimeBadge(platform: ReturnType<typeof detectPlatform>): string {
@@ -53,7 +58,13 @@ function getRuntimeBadge(platform: ReturnType<typeof detectPlatform>): string {
  * 「岱宗盒子风格」关于与更新分组卡片：
  * 展示当前版本、运行形态、历史更新日志弹窗、项目主页、桌面安装入口与手动检查更新。
  */
-export function AboutUpdateCard({ showToast }: AboutUpdateCardProps) {
+export function AboutUpdateCard({
+  showToast,
+  collapsible = false,
+  defaultExpanded = true,
+}: AboutUpdateCardProps) {
+  const [expanded, setExpanded] = useState(defaultExpanded);
+  const [availableVersion, setAvailableVersion] = useState<string | null>(null);
   const [platform, setPlatform] = useState(() => detectPlatform());
   const [installSnap, setInstallSnap] = useState(() => getPwaInstallSnapshot());
   const [checking, setChecking] = useState(false);
@@ -66,6 +77,15 @@ export function AboutUpdateCard({ showToast }: AboutUpdateCardProps) {
   useEffect(() => {
     setPlatform(detectPlatform());
     void loadAppSettings().then((s) => setUpdateChannel(s.update_channel));
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+      void fetchVersionManifest()
+        .then((manifest) => {
+          if (manifest && compareAppVersions(manifest.latest_version, APP_VERSION) > 0) {
+            setAvailableVersion(normalizeVersion(manifest.latest_version));
+          }
+        })
+        .catch(() => undefined);
+    }
     const unsubInstall = subscribePwaInstallState(setInstallSnap);
 
     if (typeof window === 'undefined' || !window.matchMedia) {
@@ -151,18 +171,52 @@ export function AboutUpdateCard({ showToast }: AboutUpdateCardProps) {
 
   return (
     <>
-      <section className="rounded-3xl bg-white p-6 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none">
-        <div className="mb-4 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Info className="h-4 w-4" style={{ color: 'var(--course-accent-fg)' }} />
-            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">关于与更新</h3>
+      <section className="rounded-3xl bg-white shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border dark:border-slate-800/80 dark:bg-slate-900 dark:shadow-none">
+        {collapsible ? (
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            aria-expanded={expanded}
+            className="flex w-full items-center justify-between gap-3 rounded-3xl px-5 py-4 text-left transition hover:bg-slate-50/70 dark:hover:bg-slate-800/40 sm:px-6"
+          >
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <Info className="h-4 w-4 shrink-0" style={{ color: 'var(--course-accent-fg)' }} />
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">关于与更新</h3>
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                v{normalizeVersion(APP_VERSION)}
+              </span>
+              {availableVersion && (
+                <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+                  发现新版 v{availableVersion}
+                </span>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <span className="hidden rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300 sm:inline-block">
+                {getRuntimeBadge(platform)}
+              </span>
+              {expanded ? (
+                <ChevronUp className="h-4 w-4 text-slate-400" />
+              ) : (
+                <ChevronDown className="h-4 w-4 text-slate-400" />
+              )}
+            </div>
+          </button>
+        ) : (
+          <div className="flex items-center justify-between gap-2 px-6 pt-6 pb-4">
+            <div className="flex items-center gap-2">
+              <Info className="h-4 w-4" style={{ color: 'var(--course-accent-fg)' }} />
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">关于与更新</h3>
+            </div>
+            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+              {getRuntimeBadge(platform)}
+            </span>
           </div>
-          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-            {getRuntimeBadge(platform)}
-          </span>
-        </div>
+        )}
 
-        <div className="divide-y divide-slate-100 rounded-2xl border border-slate-100 bg-slate-50/60 dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-800/35">
+        {(!collapsible || expanded) && (
+          <div className={collapsible ? 'border-t border-slate-100 px-5 pt-4 pb-5 dark:border-slate-800 sm:px-6 sm:pb-6' : 'px-6 pb-6'}>
+            <div className="divide-y divide-slate-100 rounded-2xl border border-slate-100 bg-slate-50/60 dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-800/35">
           {/* 版本号 */}
           <div className="flex items-center justify-between gap-3 px-4 py-3 text-xs">
             <span className="font-medium text-slate-600 dark:text-slate-300">当前版本</span>
@@ -297,7 +351,9 @@ export function AboutUpdateCard({ showToast }: AboutUpdateCardProps) {
               <span>{checking ? '检查中...' : '立即检查更新'}</span>
             </button>
           </div>
-        </div>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* 历史更新日志弹窗 */}

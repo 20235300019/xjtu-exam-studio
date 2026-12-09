@@ -95,23 +95,44 @@ export function patchAndroidManifest(androidMainDir) {
 
   fs.writeFileSync(manifestPath, manifest, 'utf8');
 
-  // 4. 确保 FileProvider 对应的 paths xml 包含 <cache-path name="apk_updates" path="updates/" />
+  // 4. 确保 FileProvider 对应的 paths xml 包含所需路径（幂等）
   const pathsXmlPath = path.join(androidMainDir, pathsXmlRel);
   fs.mkdirSync(path.dirname(pathsXmlPath), { recursive: true });
-  const cachePathEntry = '    <cache-path name="apk_updates" path="updates/" />';
+  const requiredPathEntries = [
+    {
+      check: 'updates/',
+      entry: '    <cache-path name="apk_updates" path="updates/" />',
+    },
+    {
+      check: 'name="exported_downloads"',
+      entry: '    <external-files-path name="exported_downloads" path="." />',
+    },
+    {
+      check: 'exports/',
+      entry: '    <cache-path name="exported_cache" path="exports/" />',
+    },
+  ];
 
-  if (fs.existsSync(pathsXmlPath)) {
-    let pathsXml = fs.readFileSync(pathsXmlPath, 'utf8');
-    if (!pathsXml.includes('path="updates/"') && !pathsXml.includes("path='updates/'")) {
-      if (pathsXml.includes('</paths>')) {
-        pathsXml = pathsXml.replace('</paths>', `${cachePathEntry}\n</paths>`);
-      } else {
-        pathsXml = `<?xml version="1.0" encoding="utf-8"?>\n<paths xmlns:android="http://schemas.android.com/apk/res/android">\n${cachePathEntry}\n</paths>\n`;
-      }
-      fs.writeFileSync(pathsXmlPath, pathsXml, 'utf8');
+  let pathsXml = fs.existsSync(pathsXmlPath)
+    ? fs.readFileSync(pathsXmlPath, 'utf8')
+    : '<?xml version="1.0" encoding="utf-8"?>\n<paths xmlns:android="http://schemas.android.com/apk/res/android">\n</paths>\n';
+
+  if (!pathsXml.includes('</paths>')) {
+    pathsXml = '<?xml version="1.0" encoding="utf-8"?>\n<paths xmlns:android="http://schemas.android.com/apk/res/android">\n</paths>\n';
+  }
+
+  let pathsUpdated = false;
+  for (const item of requiredPathEntries) {
+    if (
+      !pathsXml.includes(`path="${item.check}"`) &&
+      !pathsXml.includes(`path='${item.check}'`) &&
+      !pathsXml.includes(item.check)
+    ) {
+      pathsXml = pathsXml.replace('</paths>', `${item.entry}\n</paths>`);
+      pathsUpdated = true;
     }
-  } else {
-    const pathsXml = `<?xml version="1.0" encoding="utf-8"?>\n<paths xmlns:android="http://schemas.android.com/apk/res/android">\n${cachePathEntry}\n</paths>\n`;
+  }
+  if (pathsUpdated || !fs.existsSync(pathsXmlPath)) {
     fs.writeFileSync(pathsXmlPath, pathsXml, 'utf8');
   }
 
@@ -469,6 +490,301 @@ private class AndroidUpdaterBridge(
         }
     }
 }
+
+private class AndroidFileBridge(
+    private val activity: Activity,
+) {
+    private data class PendingSave(
+        val fileName: String,
+        val mimeType: String,
+        val tempFile: File,
+        val createdAtMs: Long,
+        var bytesWritten: Long = 0L,
+    )
+
+    private val pendingSaves = ConcurrentHashMap<String, PendingSave>()
+
+    @JavascriptInterface
+    fun isSupported(): Boolean = true
+
+    @JavascriptInterface
+    fun beginSaveFile(fileName: String, mimeType: String): String {
+        return try {
+            cleanupStaleStagingFiles()
+            val safeName = sanitizeExportFileName(fileName)
+            val safeMime = mimeType.trim().ifBlank { "application/octet-stream" }
+            val stagingDir = File(activity.cacheDir, "export_staging")
+            if (!stagingDir.exists()) {
+                stagingDir.mkdirs()
+            }
+            val token = UUID.randomUUID().toString()
+            val tempFile = File(stagingDir, "$token.part")
+            if (tempFile.exists()) {
+                tempFile.delete()
+            }
+            tempFile.createNewFile()
+            pendingSaves[token] = PendingSave(
+                fileName = safeName,
+                mimeType = safeMime,
+                tempFile = tempFile,
+                createdAtMs = System.currentTimeMillis(),
+            )
+            JSONObject().apply {
+                put("ok", true)
+                put("token", token)
+                put("fileName", safeName)
+            }.toString()
+        } catch (t: Throwable) {
+            errorJson(t.message ?: "初始化文件保存失败")
+        }
+    }
+
+    @JavascriptInterface
+    fun appendSaveChunk(token: String, base64Chunk: String): String {
+        val task = pendingSaves[token]
+            ?: return errorJson("保存会话不存在或已过期")
+        return try {
+            if (base64Chunk.isNotEmpty()) {
+                val decoded = Base64.decode(base64Chunk, Base64.DEFAULT)
+                if (decoded.isNotEmpty()) {
+                    FileOutputStream(task.tempFile, true).use { out ->
+                        out.write(decoded)
+                        out.flush()
+                    }
+                    task.bytesWritten += decoded.size.toLong()
+                }
+            }
+            JSONObject().apply {
+                put("ok", true)
+                put("bytesWritten", task.bytesWritten)
+            }.toString()
+        } catch (t: Throwable) {
+            pendingSaves.remove(token)
+            task.tempFile.delete()
+            errorJson(t.message ?: "写入文件分片失败")
+        }
+    }
+
+    @JavascriptInterface
+    fun finishSaveFile(token: String): String {
+        val task = pendingSaves.remove(token)
+            ?: return errorJson("保存会话不存在或已过期")
+        return try {
+            if (!task.tempFile.exists()) {
+                return errorJson("临时文件丢失，请重试")
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                saveToMediaStoreDownloads(task)
+            } else {
+                saveToLegacyExternalDownloads(task)
+            }
+        } catch (t: Throwable) {
+            errorJson(t.message ?: "保存文件失败")
+        } finally {
+            if (task.tempFile.exists()) {
+                task.tempFile.delete()
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun openFile(uriString: String, mimeType: String): String {
+        return try {
+            val uri = Uri.parse(uriString)
+            val safeMime = mimeType.trim().ifBlank { "*/*" }
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, safeMime)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runOnUiAndReturnJson {
+                try {
+                    activity.startActivity(intent)
+                    JSONObject().apply { put("ok", true) }.toString()
+                } catch (_: ActivityNotFoundException) {
+                    errorJson("未找到可打开此文件的应用，请在手机应用商店安装 PDF 阅读器或 WPS")
+                } catch (t: Throwable) {
+                    errorJson(t.message ?: "无法打开文件")
+                }
+            }
+        } catch (t: Throwable) {
+            errorJson(t.message ?: "无效的文件路径")
+        }
+    }
+
+    @JavascriptInterface
+    fun shareFile(uriString: String, mimeType: String, title: String): String {
+        return try {
+            val uri = Uri.parse(uriString)
+            val safeMime = mimeType.trim().ifBlank { "*/*" }
+            val safeTitle = title.trim().ifBlank { "分享文件" }
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = safeMime
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(sendIntent, safeTitle).apply {
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runOnUiAndReturnJson {
+                try {
+                    activity.startActivity(chooser)
+                    JSONObject().apply { put("ok", true) }.toString()
+                } catch (_: ActivityNotFoundException) {
+                    errorJson("未找到可用于分享的应用")
+                } catch (t: Throwable) {
+                    errorJson(t.message ?: "调起系统分享失败")
+                }
+            }
+        } catch (t: Throwable) {
+            errorJson(t.message ?: "无效的分享文件")
+        }
+    }
+
+    private fun saveToMediaStoreDownloads(task: PendingSave): String {
+        val resolver = activity.contentResolver
+        val relativeDir = Environment.DIRECTORY_DOWNLOADS + "/西域刷题"
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, task.fileName)
+            put(MediaStore.MediaColumns.MIME_TYPE, task.mimeType)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, relativeDir)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: return errorJson("无法创建系统下载文件记录")
+        try {
+            val outStream = resolver.openOutputStream(uri)
+                ?: throw IllegalStateException("无法打开系统下载输出流")
+            outStream.use { out ->
+                task.tempFile.inputStream().use { input ->
+                    input.copyTo(out)
+                }
+                out.flush()
+            }
+            val publishValues = ContentValues().apply {
+                put(MediaStore.MediaColumns.IS_PENDING, 0)
+            }
+            resolver.update(uri, publishValues, null, null)
+
+            var actualName = task.fileName
+            resolver.query(
+                uri,
+                arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+                    if (idx >= 0) {
+                        val queried = cursor.getString(idx)
+                        if (!queried.isNullOrBlank()) {
+                            actualName = queried
+                        }
+                    }
+                }
+            }
+
+            return JSONObject().apply {
+                put("ok", true)
+                put("uri", uri.toString())
+                put("displayPath", "Download/西域刷题/$actualName")
+                put("fileName", actualName)
+            }.toString()
+        } catch (t: Throwable) {
+            try {
+                resolver.delete(uri, null, null)
+            } catch (_: Throwable) {
+            }
+            throw t
+        }
+    }
+
+    private fun saveToLegacyExternalDownloads(task: PendingSave): String {
+        val externalDownloads = activity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+        val useExternal = externalDownloads != null
+        val targetDir = if (useExternal) {
+            File(externalDownloads, "西域刷题")
+        } else {
+            File(activity.cacheDir, "exports")
+        }
+        if (!targetDir.exists()) {
+            targetDir.mkdirs()
+        }
+        val targetFile = resolveUniqueFile(targetDir, task.fileName)
+        task.tempFile.copyTo(targetFile, overwrite = true)
+
+        val authority = ${authorityExpr}
+        val contentUri = FileProvider.getUriForFile(activity, authority, targetFile)
+        val displayPath = if (useExternal) {
+            "Android/data/\${activity.packageName}/files/Download/西域刷题/\${targetFile.name}"
+        } else {
+            "应用缓存/exports/\${targetFile.name}"
+        }
+        return JSONObject().apply {
+            put("ok", true)
+            put("uri", contentUri.toString())
+            put("displayPath", displayPath)
+            put("fileName", targetFile.name)
+        }.toString()
+    }
+
+    private fun resolveUniqueFile(dir: File, desiredName: String): File {
+        var candidate = File(dir, desiredName)
+        if (!candidate.exists()) return candidate
+        val dotIndex = desiredName.lastIndexOf('.')
+        val stem = if (dotIndex > 0) desiredName.substring(0, dotIndex) else desiredName
+        val ext = if (dotIndex > 0) desiredName.substring(dotIndex) else ""
+        var index = 1
+        while (candidate.exists() && index <= 999) {
+            candidate = File(dir, "$stem ($index)$ext")
+            index += 1
+        }
+        return candidate
+    }
+
+    private fun cleanupStaleStagingFiles() {
+        val now = System.currentTimeMillis()
+        val staleThresholdMs = 30L * 60L * 1000L
+        val it = pendingSaves.entries.iterator()
+        while (it.hasNext()) {
+            val entry = it.next()
+            if (now - entry.value.createdAtMs > staleThresholdMs) {
+                it.remove()
+                entry.value.tempFile.delete()
+            }
+        }
+    }
+
+    private fun runOnUiAndReturnJson(block: () -> String): String {
+        val latch = CountDownLatch(1)
+        var result = errorJson("操作超时")
+        activity.runOnUiThread {
+            try {
+                result = block()
+            } finally {
+                latch.countDown()
+            }
+        }
+        latch.await(3, TimeUnit.SECONDS)
+        return result
+    }
+
+    private fun sanitizeExportFileName(raw: String): String {
+        val cleaned = raw
+            .trim()
+            .replace(Regex("[\\\\/:*?\\\"<>|\\u0000-\\u001F]"), "_")
+            .replace(Regex("\\s+"), " ")
+            .trim('.', ' ')
+        return if (cleaned.isBlank()) "西域刷题导出_\${System.currentTimeMillis()}.bin" else cleaned
+    }
+
+    private fun errorJson(message: String): String {
+        return JSONObject().apply {
+            put("ok", false)
+            put("error", message)
+        }.toString()
+    }
+}
 ${BRIDGE_MARKER_END}`;
 }
 
@@ -492,12 +808,17 @@ export function patchMainActivity(ktPath, authority) {
   // 3. 确保所有必需导入完整存在
   const requiredImports = [
     'import android.app.Activity',
+    'import android.content.ActivityNotFoundException',
+    'import android.content.ContentValues',
     'import android.content.Intent',
     'import android.net.Uri',
     'import android.os.Build',
     'import android.os.Bundle',
+    'import android.os.Environment',
     'import android.os.SystemClock',
+    'import android.provider.MediaStore',
     'import android.provider.Settings',
+    'import android.util.Base64',
     'import android.webkit.JavascriptInterface',
     'import android.webkit.WebView',
     'import androidx.core.content.FileProvider',
@@ -507,6 +828,10 @@ export function patchMainActivity(ktPath, authority) {
     'import java.io.FileOutputStream',
     'import java.net.HttpURLConnection',
     'import java.net.URL',
+    'import java.util.UUID',
+    'import java.util.concurrent.ConcurrentHashMap',
+    'import java.util.concurrent.CountDownLatch',
+    'import java.util.concurrent.TimeUnit',
     'import java.util.concurrent.atomic.AtomicBoolean',
     'import java.util.concurrent.atomic.AtomicLong',
   ];
@@ -539,27 +864,37 @@ export function patchMainActivity(ktPath, authority) {
     }
   }
 
-  // 5. 确保 onWebViewCreate 中注册 __XJTU_ANDROID_UPDATER__
-  const registerCall =
-    'webView.addJavascriptInterface(AndroidUpdaterBridge(this, webView), "__XJTU_ANDROID_UPDATER__")';
-  if (!src.includes('__XJTU_ANDROID_UPDATER__')) {
+  // 5. 确保 onWebViewCreate 中注册 __XJTU_ANDROID_UPDATER__ 与 __XJTU_ANDROID_FILE__
+  const registerCalls = [
+    {
+      token: '__XJTU_ANDROID_UPDATER__',
+      call: 'webView.addJavascriptInterface(AndroidUpdaterBridge(this, webView), "__XJTU_ANDROID_UPDATER__")',
+    },
+    {
+      token: '__XJTU_ANDROID_FILE__',
+      call: 'webView.addJavascriptInterface(AndroidFileBridge(this), "__XJTU_ANDROID_FILE__")',
+    },
+  ];
+  const missingRegisters = registerCalls.filter((item) => !src.includes(item.token));
+  if (missingRegisters.length > 0) {
+    const joinedCalls = missingRegisters.map((item) => item.call).join('\n        ');
     if (/override\s+fun\s+onWebViewCreate\s*\(\s*webView\s*:\s*WebView\s*\)\s*\{/.test(src)) {
       if (src.includes('super.onWebViewCreate(webView)')) {
         src = src.replace(
           /(super\.onWebViewCreate\s*\(\s*webView\s*\))/,
-          `$1\n        ${registerCall}`,
+          `$1\n        ${joinedCalls}`,
         );
       } else {
         src = src.replace(
           /(override\s+fun\s+onWebViewCreate\s*\(\s*webView\s*:\s*WebView\s*\)\s*\{)/,
-          `$1\n        super.onWebViewCreate(webView)\n        ${registerCall}`,
+          `$1\n        super.onWebViewCreate(webView)\n        ${joinedCalls}`,
         );
       }
     } else {
       const onWebViewCreateMethod = `
     override fun onWebViewCreate(webView: WebView) {
         super.onWebViewCreate(webView)
-        ${registerCall}
+        ${joinedCalls}
     }
 `;
       const lastBraceIdx = src.lastIndexOf('}');
