@@ -1,6 +1,6 @@
 [package]
 name = "xjtu-exam-studio"
-version = "2.1.2"
+version = "2.1.3"
 description = "离线优先、课程包与软件分离的全平台刷题与错题复盘软件"
 authors = ["XJTU Exam Studio Contributors"]
 license = "MIT"

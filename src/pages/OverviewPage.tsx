@@ -341,12 +341,13 @@ export function OverviewPage() {
         result.push(
           ...generateAutoStudyPlans(c, cChapters, cQuestions, {
             chapterOrder: prefs.chapter_order,
+            startWeek: scheduleProfile?.start_week ?? 1,
           }),
         );
       }
     }
     return result;
-  }, [courses, allPlans], []);
+  }, [courses, allPlans, scheduleProfile?.start_week], []);
   const courseMap = useMemo(() => new Map(courses.map((c) => [c.id, c])), [courses]);
   const {
     latestMap,
@@ -621,6 +622,7 @@ export function OverviewPage() {
       : activeCourse && questions.length > 0
         ? generateAutoStudyPlans(activeCourse, chapters, questions, {
             chapterOrder: coursePrefs.chapter_order,
+            startWeek: scheduleProfile?.start_week ?? 1,
           })
         : [];
   const pressure = computeCoursePressureStats({
