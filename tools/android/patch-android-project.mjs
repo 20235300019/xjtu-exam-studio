@@ -700,6 +700,7 @@ private class AndroidFileBridge(
     }
 
     private fun saveToLegacyExternalDownloads(task: PendingSave): String {
+        val packageName = activity.packageName
         val externalDownloads = activity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
         val useExternal = externalDownloads != null
         val targetDir = if (useExternal) {
@@ -773,7 +774,7 @@ private class AndroidFileBridge(
         val cleaned = raw
             .trim()
             .replace(Regex("[\\\\/:*?\\\"<>|\\u0000-\\u001F]"), "_")
-            .replace(Regex("\\s+"), " ")
+            .replace(Regex("\\\\s+"), " ")
             .trim('.', ' ')
         return if (cleaned.isBlank()) "西域刷题导出_\${System.currentTimeMillis()}.bin" else cleaned
     }

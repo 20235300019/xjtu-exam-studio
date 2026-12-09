@@ -393,6 +393,7 @@ class MainActivity : TauriActivity() {
       expect(ktAfterFirst).toContain('fun cancelDownload()');
       expect(ktAfterFirst).toContain('ACTION_MANAGE_UNKNOWN_APP_SOURCES');
       expect(ktAfterFirst).toContain('"$packageName.fileprovider"');
+      expect(ktAfterFirst).toContain('Regex("\\\\s+")');
 
       // 第二次执行应完全幂等
       patchAndroidProject(mainDir);
