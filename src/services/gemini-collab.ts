@@ -184,19 +184,19 @@ export function buildGeminiCollabGradingPrompt(params: {
     ? questions.filter((q) => isHandwriteQuestion(q)).length
     : questions.length;
   const scopeLabel = isHandwriteOnly
-    ? `仅含填空与大题导出（手写 ${handwriteCount} 题 / 原卷共 ${questions.length} 题）`
+    ? `仅含填空与大题导出（手写 ${handwriteCount} 题 / 原卷共 ${questions.length} 题，已附全部题单供批改回填）`
     : '全部题目';
 
   const qListText =
     questions.length > 0
       ? questions
           .map((q, idx) => {
-            const omittedNote =
+            const scopeNote =
               isHandwriteOnly && !isHandwriteQuestion(q)
-                ? ' | 未导出至手写卷·勿判漏做'
+                ? ' | 客观题（卷面有作答则批改入库）'
                 : '';
             return [
-              `【第 ${idx + 1} 题 | question_id: ${q.id} | 题型: ${q.q_type} | 考点: ${q.knowledge_point}${omittedNote}】`,
+              `【第 ${idx + 1} 题 | question_id: ${q.id} | 题型: ${q.q_type} | 考点: ${q.knowledge_point}${scopeNote}】`,
               `题干：${q.stem}`,
               Array.isArray(q.options) && q.options.length > 0
                 ? `选项：${q.options.join(' / ')}`
@@ -218,8 +218,9 @@ export function buildGeminiCollabGradingPrompt(params: {
     `- 学科：${courseName}（course_id: ${courseId}）`,
     `- 卷子 / 任务 ID：${plan.id}（${plan.title} · ${tierLabel} · ${scopeLabel}）`,
     plan.chapters_covered ? `- 涵盖章节：${plan.chapters_covered}` : '',
+    '- ⚠️ 批改范围与作答判定规则：学生可能只手写了填空和大题，也可能连同选择题/判断题一起作答。凡是卷面上有作答痕迹的题目（包括选择题），请全部输出到 `records` 中；卷面空白未做的题目请直接跳过或将 `result` 标为 `unanswered`。',
     isHandwriteOnly
-      ? '- ⚠️ 仅批改卷面出现题号提醒：本次导出卷为「仅含填空与大题」模式（选择、多选、判断题未印在纸面/PDF上）。请仅批改手写卷面上实际出现的对应题号并严格按原题目 question_id 输出 JSON；切勿将未导出的选择/判断题误判为漏做（无需输出到 records 中）。'
+      ? '- 当前导出范围为「仅含填空与大题」模式，但下方仍附上了本卷全部题目的 `question_id`、题干与标准答案，方便你对卷面上出现的任意题型（含选择/多选/判断题）一并批改回填，切勿遗漏。'
       : '',
     '',
     '【四档批改评级标准（result 字段严格四选一）】',

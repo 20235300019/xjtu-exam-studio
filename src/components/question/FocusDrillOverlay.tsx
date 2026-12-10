@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import {
   createFocusTimer,
+  evaluateMultiChoiceAnswer,
   formatDurationClock,
   getFocusTimerSeconds,
   isEditableEventTarget,
@@ -28,6 +29,7 @@ import {
   resumeFocusTimer,
   type FocusTimerState,
 } from '@/core';
+import { CourseAssetGallery } from '@/components/math/CourseAssetGallery';
 import { RichText } from '@/components/math/RichText';
 import { ScratchpadDrawer } from '@/components/question/ScratchpadDrawer';
 import { loadAppSettings, saveAppSettings } from '@/storage';
@@ -127,6 +129,7 @@ export function FocusDrillOverlay({
   const [autoAdvance, setAutoAdvance] = useState(true);
   const [pickedOpt, setPickedOpt] = useState<string | null>(null);
   const [pickedMulti, setPickedMulti] = useState<string[]>([]);
+  const [multiSubmitted, setMultiSubmitted] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
 
@@ -159,6 +162,7 @@ export function FocusDrillOverlay({
     setShowSolution(false);
     setPickedOpt(null);
     setPickedMulti([]);
+    setMultiSubmitted(false);
     scrollBodyRef.current?.scrollTo({ top: 0, behavior: 'auto' });
   }, [open, question?.id]);
 
@@ -230,6 +234,7 @@ export function FocusDrillOverlay({
         setPickedMulti((prev) =>
           prev.includes(letter) ? prev.filter((x) => x !== letter) : [...prev, letter].sort(),
         );
+        setMultiSubmitted(false);
       } else {
         setPickedOpt(letter);
         setShowSolution(true);
@@ -321,8 +326,11 @@ export function FocusDrillOverlay({
   const latestBadge = latestAttempt ? RESULT_META[latestAttempt.result] : null;
   const isFavorite = favoriteIds.has(question.id);
   const expectedAnswerLetter = question.answer.trim().charAt(0).toUpperCase();
+  const isMultiChoice = question.q_type === 'multi_choice';
   const pickedIsCorrect =
-    question.q_type !== 'multi_choice' && pickedOpt !== null && expectedAnswerLetter === pickedOpt;
+    !isMultiChoice && pickedOpt !== null && expectedAnswerLetter === pickedOpt;
+  const multiEval =
+    isMultiChoice && multiSubmitted ? evaluateMultiChoiceAnswer(pickedMulti, question.answer) : null;
   const progressPercent = Math.round(((safeIndex + 1) / questions.length) * 100);
 
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
@@ -495,10 +503,15 @@ export function FocusDrillOverlay({
               </span>
             </div>
 
-            {/* 题干 */}
+            {/* 题干与附带图集 */}
             <RichText
               text={question.stem}
+              courseId={question.course_id}
               className="text-base leading-relaxed text-slate-900 dark:text-slate-100"
+            />
+            <CourseAssetGallery
+              courseId={question.course_id}
+              paths={[...(question.images ?? []), ...(question.asset_refs ?? [])]}
             />
 
             {/* 互动选项 */}
@@ -506,24 +519,30 @@ export function FocusDrillOverlay({
               <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 {displayOptions.map((opt, idx) => {
                   const letter = opt.trim().charAt(0).toUpperCase();
-                  const isPicked =
-                    question.q_type === 'multi_choice'
-                      ? pickedMulti.includes(letter)
-                      : pickedOpt === letter;
-                  const isCorrect =
-                    question.q_type !== 'multi_choice' &&
-                    showSolution &&
-                    expectedAnswerLetter === letter;
+                  const isPicked = isMultiChoice
+                    ? pickedMulti.includes(letter)
+                    : pickedOpt === letter;
+                  const isCorrect = isMultiChoice
+                    ? (multiSubmitted || showSolution) &&
+                      Boolean(
+                        (multiEval
+                          ? multiEval.expectedLetters
+                          : evaluateMultiChoiceAnswer([], question.answer).expectedLetters
+                        ).includes(letter),
+                      )
+                    : showSolution && expectedAnswerLetter === letter;
 
                   let optStyle =
                     'border-slate-200 bg-slate-50/70 text-slate-800 hover:border-blue-300 hover:bg-blue-50/40 dark:border-slate-700/80 dark:bg-slate-800/60 dark:text-slate-200 dark:hover:border-blue-500/60 dark:hover:bg-slate-800';
-                  if (question.q_type === 'multi_choice' && isPicked) {
+                  if (isMultiChoice && !multiSubmitted && !showSolution && isPicked) {
                     optStyle =
                       'border-blue-500 bg-blue-50 text-blue-950 ring-1 ring-blue-300 dark:border-blue-400 dark:bg-blue-950/60 dark:text-blue-100';
                   } else if (isCorrect) {
                     optStyle =
-                      'border-emerald-400 bg-emerald-50 text-emerald-950 dark:border-emerald-500/70 dark:bg-emerald-950/50 dark:text-emerald-100';
-                  } else if (question.q_type !== 'multi_choice' && isPicked && !isCorrect) {
+                      isMultiChoice && !isPicked
+                        ? 'border-emerald-400 border-dashed bg-emerald-50/75 text-emerald-950 dark:border-emerald-500/70 dark:bg-emerald-950/40 dark:text-emerald-100'
+                        : 'border-emerald-400 bg-emerald-50 text-emerald-950 dark:border-emerald-500/70 dark:bg-emerald-950/50 dark:text-emerald-100';
+                  } else if (isPicked && !isCorrect) {
                     optStyle =
                       'border-rose-400 bg-rose-50 text-rose-950 dark:border-rose-500/70 dark:bg-rose-950/50 dark:text-rose-100';
                   }
@@ -533,17 +552,52 @@ export function FocusDrillOverlay({
                       key={idx}
                       type="button"
                       onClick={() => handlePickOption(opt)}
-                      className={`rounded-xl border px-3.5 py-2.5 text-left text-sm transition active:scale-[0.99] ${optStyle}`}
+                      className={`flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-left text-sm transition active:scale-[0.99] ${optStyle}`}
                     >
-                      <RichText text={opt} />
+                      {isMultiChoice && (
+                        <span
+                          className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[11px] font-bold transition ${
+                            isPicked
+                              ? 'border-blue-600 bg-blue-600 text-white dark:border-blue-400 dark:bg-blue-500'
+                              : 'border-slate-300 bg-white text-transparent dark:border-slate-600 dark:bg-slate-900'
+                          }`}
+                        >
+                          ✓
+                        </span>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <RichText text={opt} courseId={question.course_id} />
+                      </div>
                     </button>
                   );
                 })}
               </div>
             )}
 
+            {/* 多选题确认提交按钮 */}
+            {displayOptions.length > 0 && isMultiChoice && (
+              <div className="mt-3 flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  disabled={pickedMulti.length === 0}
+                  onClick={() => {
+                    setMultiSubmitted(true);
+                    setShowSolution(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 dark:disabled:bg-slate-800 dark:disabled:text-slate-500"
+                >
+                  确认提交（已选 {pickedMulti.length} 项）
+                </button>
+                {pickedMulti.length > 0 && !multiSubmitted && (
+                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                    当前已选：{pickedMulti.join('、')}
+                  </span>
+                )}
+              </div>
+            )}
+
             {/* 单选/判断即时核对条 */}
-            {question.q_type !== 'multi_choice' && pickedOpt && (
+            {!isMultiChoice && pickedOpt && (
               <div
                 className={`mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs ${
                   pickedIsCorrect
@@ -556,6 +610,48 @@ export function FocusDrillOverlay({
                     ? `🎉 你选了 ${pickedOpt}，回答正确！`
                     : `你选了 ${pickedOpt}，标准答案为 ${expectedAnswerLetter}`}
                 </span>
+              </div>
+            )}
+
+            {/* 多选题提交后精确判定结果条 */}
+            {isMultiChoice && multiSubmitted && multiEval && (
+              <div
+                className={`mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs ${
+                  multiEval.status === 'exact'
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-200'
+                    : multiEval.status === 'partial'
+                      ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200'
+                      : 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-200'
+                }`}
+              >
+                <span className="font-semibold">
+                  {multiEval.status === 'exact'
+                    ? `🎉 全对！你选了 ${multiEval.pickedText}，与标准答案完全一致。`
+                    : multiEval.status === 'partial'
+                      ? `△ 漏选！你选了 ${multiEval.pickedText}（漏选 ${multiEval.missedLetters.join('、')}），标准答案为 ${multiEval.expectedText}`
+                      : `✕ 错选！你选了 ${multiEval.pickedText}，标准答案为 ${multiEval.expectedText}`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleGrade(
+                      multiEval.status === 'exact'
+                        ? 'correct'
+                        : multiEval.status === 'partial'
+                          ? 'partial'
+                          : 'wrong',
+                    )
+                  }
+                  className={`rounded-lg px-2.5 py-1 font-semibold text-white transition ${
+                    multiEval.status === 'exact'
+                      ? 'bg-emerald-600 hover:bg-emerald-700'
+                      : multiEval.status === 'partial'
+                        ? 'bg-amber-600 hover:bg-amber-700'
+                        : 'bg-rose-600 hover:bg-rose-700'
+                  }`}
+                >
+                  {multiEval.status === 'exact' ? '一键记为已掌握' : '记入错题并填错因'}
+                </button>
               </div>
             )}
 
@@ -588,6 +684,7 @@ export function FocusDrillOverlay({
                     </div>
                     <RichText
                       text={question.analysis}
+                      courseId={question.course_id}
                       className="text-slate-800 dark:text-slate-200"
                     />
                   </div>

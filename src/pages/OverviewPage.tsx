@@ -82,11 +82,22 @@ interface CourseVisualTheme {
   accentHex: string;
 }
 
-const LIQUID_GLASS_BASE =
-  'relative overflow-hidden rounded-2xl backdrop-blur-2xl backdrop-saturate-150 border border-white/40 before:pointer-events-none before:absolute before:inset-0 before:bg-[image:radial-gradient(100%_65%_at_18%_0%,rgba(255,255,255,0.42)_0%,rgba(255,255,255,0.12)_32%,transparent_60%),linear-gradient(125deg,rgba(255,255,255,0.22)_0%,transparent_40%,rgba(255,255,255,0.08)_100%)]';
-
-const GLASS_ICON_BADGE =
-  'flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/25 bg-white/18 text-white/95 backdrop-blur-md';
+function getHeroGradientByCourse(courseId: string, shortName = ''): string {
+  const key = `${courseId} ${shortName}`.toLowerCase();
+  if (key.includes('calc') || key.includes('高数')) {
+    return 'from-slate-900 via-[#172554] to-[#1e1b4b]';
+  }
+  if (key.includes('chem') || key.includes('大化') || key.includes('化学')) {
+    return 'from-slate-900 via-[#134e4a] to-[#064e3b]';
+  }
+  if (key.includes('linalg') || key.includes('线代')) {
+    return 'from-slate-900 via-[#312e81] to-[#3b0764]';
+  }
+  if (key.includes('cs') || key.includes('机') || key.includes('c语言')) {
+    return 'from-slate-900 via-[#164e63] to-[#0c4a6e]';
+  }
+  return 'from-slate-900 via-slate-800 to-indigo-950';
+}
 
 function getCourseVisualTheme(
   course: Pick<InstalledCourseRecord, 'id' | 'short_name' | 'name'> | null | undefined,
@@ -628,6 +639,7 @@ export function OverviewPage() {
         : [];
   const pressure = computeCoursePressureStats({
     course: activeCourse,
+    examDate: coursePrefs.exam_date,
     questions: effectiveQuestions,
     plans: coursePlans,
     latestMap,
@@ -647,6 +659,7 @@ export function OverviewPage() {
   const progressMap = new Map(allPlanProgress.map((pp) => [pp.plan_id, pp.status]));
 
   const courseTheme = getCourseVisualTheme(activeCourse);
+  const heroGradient = getHeroGradientByCourse(activeCourseId, activeCourse?.short_name);
   const mascot = getCourseMascot(activeCourse);
   const activeHeatmapDate = hoveredHeatmapDate ?? selectedHeatmapDate ?? todayYmd;
   const activeHeatmapCell =
@@ -691,34 +704,33 @@ export function OverviewPage() {
 
   return (
     <div className="space-y-6">
-      {/* 一、顶部 Bento 布局：深色矿物系 · 液态玻璃 / 水珠通透质感 */}
-      <section className="relative isolate grid grid-cols-1 gap-4 md:grid-cols-12">
-        {/* 底层弥散彩色光斑：为 backdrop-blur 提供真实流动光影折射 */}
+      {/* 一、顶部 Bento 布局：深色低饱和学科 Hero + 清爽纯白四宫格数据卡 */}
+      <section className="grid grid-cols-1 gap-4 pt-6 sm:pt-8 md:grid-cols-12">
+        {/* 左上学科主卡（5 列）：复用每日练习同款深色低饱和渐变 + 右上角探头吉祥物 */}
         <div
-          aria-hidden="true"
-          className={`pointer-events-none absolute -top-4 left-4 -z-10 h-52 w-64 rounded-full opacity-45 blur-3xl ${courseTheme.heroBlobClass}`}
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-4 right-10 -z-10 h-44 w-64 rounded-full bg-gradient-to-tr from-sky-400/80 to-emerald-400/75 opacity-45 blur-3xl"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute right-6 -bottom-4 -z-10 h-44 w-64 rounded-full bg-gradient-to-tr from-rose-400/75 to-amber-400/80 opacity-45 blur-3xl"
-        />
-
-        {/* 左上学科主卡（5 列） */}
-        <div
-          className={`md:col-span-5 flex flex-col justify-between p-5 sm:p-6 ${LIQUID_GLASS_BASE} ${courseTheme.heroGradient} ${courseTheme.heroShadow}`}
+          className={`relative md:col-span-5 flex flex-col justify-between rounded-3xl bg-gradient-to-br ${heroGradient} p-5 text-white shadow-[0_12px_32px_rgba(15,23,42,0.18)] sm:p-6`}
         >
+          <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-3xl">
+            <div className="absolute -top-16 -right-12 h-56 w-56 rounded-full bg-white/5 blur-3xl" />
+          </div>
+
+          <div className="absolute -top-[44px] right-4 z-20 sm:-top-[54px] sm:right-5">
+            <MascotSticker
+              src={mascot.src.peek}
+              alt={`${mascot.name}探头挂件`}
+              interactive
+              className="h-[62px] w-auto object-contain drop-shadow-[0_6px_12px_rgba(15,23,42,0.28)] sm:h-[74px]"
+            />
+          </div>
+
           <div className="relative z-10 flex h-full flex-col justify-between gap-5">
             <div>
-              {/* 顶部高透磨砂元数据胶囊 */}
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center rounded-full border border-white/20 bg-white/14 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-white/90 backdrop-blur-md">
+              {/* 顶部高对比度元数据胶囊 */}
+              <div className="flex flex-wrap items-center gap-2 pr-14">
+                <span className="inline-flex items-center rounded-full bg-white/12 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-white/95 ring-1 ring-white/15">
                   v{activeCourse?.version}
                 </span>
-                <span className="inline-flex items-center rounded-full border border-white/20 bg-white/14 px-2.5 py-0.5 text-[11px] font-medium text-white/90 backdrop-blur-md tabular-nums">
+                <span className="inline-flex items-center rounded-full bg-white/12 px-2.5 py-0.5 text-[11px] font-medium text-white/95 ring-1 ring-white/15 tabular-nums">
                   距考试剩 {pressure.daysRemaining} 天
                 </span>
                 <button
@@ -726,7 +738,7 @@ export function OverviewPage() {
                   onClick={() => setShowCourseInfo((v) => !v)}
                   title="查看课程排课与覆盖说明"
                   aria-expanded={showCourseInfo}
-                  className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-white/20 bg-white/14 text-white/90 backdrop-blur-md transition hover:bg-white/22"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-white/12 text-white/90 ring-1 ring-white/15 transition hover:bg-white/20"
                 >
                   <Info className="h-3.5 w-3.5" />
                 </button>
@@ -736,7 +748,7 @@ export function OverviewPage() {
                 {activeCourse?.name}
               </h2>
 
-              <p className="mt-2 text-xs leading-relaxed text-white/75 tabular-nums">
+              <p className="mt-2 text-xs leading-relaxed text-slate-300 tabular-nums">
                 本科剩余未做 <strong className="font-semibold text-white">{pressure.unattemptedCount}</strong> 题 ·
                 当前日均 <strong className="font-semibold text-white">{pressure.dailyAverage}</strong> 题
                 {pressure.deferredPendingCount > 0 ? ` · 含顺延待补 ${pressure.deferredPendingCount} 题` : ''}
@@ -744,135 +756,121 @@ export function OverviewPage() {
               </p>
 
               {showCourseInfo && (
-                <div className="mt-3 rounded-xl border border-white/20 bg-slate-950/45 p-3 text-xs leading-relaxed text-white/85 backdrop-blur-md">
+                <div className="mt-3 rounded-xl border border-white/15 bg-black/25 p-3 text-xs leading-relaxed text-slate-200 backdrop-blur-xs">
                   <div className="font-semibold text-white">{activeCourse?.exam_window}</div>
                   <div className="mt-0.5 tabular-nums">
                     期末真题覆盖 {finalDone}/{finalTotal} 题
                   </div>
-                  <div className="mt-0.5 text-white/70">
+                  <div className="mt-0.5 text-slate-300">
                     {activeCourse?.schedule_note || '本地 IndexedDB 离线持久化'}
                   </div>
                 </div>
               )}
             </div>
 
-            {/* 底部 CTA + 大屏轻挂件 */}
-            <div className="flex items-end justify-between gap-3 pt-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setActiveView('daily')}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-white/95 px-4 py-2 text-xs font-semibold text-slate-900 shadow-sm transition hover:bg-white active:scale-[0.98]"
-                >
-                  开始今日练习
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveView('mistakes')}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/14 px-4 py-2 text-xs font-semibold text-white backdrop-blur-md transition hover:bg-white/22 tabular-nums"
-                >
-                  复盘错题 ({mistakeCount})
-                </button>
-              </div>
-
-              <MascotSticker
-                src={mascot.src.puzzle}
-                alt={`${mascot.name}总览挂件`}
-                className="hidden w-20 shrink-0 object-contain opacity-95 xl:block"
-              />
+            {/* 底部 CTA */}
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setActiveView('daily')}
+                className="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-xs font-semibold text-slate-900 shadow-sm transition hover:bg-slate-100 active:scale-[0.98]"
+              >
+                开始今日练习
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView('mistakes')}
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-4 py-2 text-xs font-semibold text-white transition hover:bg-white/20 tabular-nums"
+              >
+                复盘错题 ({mistakeCount})
+              </button>
             </div>
           </div>
         </div>
 
-        {/* 右上 2×2 四格指标卡（7 列） */}
+        {/* 右上 2×2 四格指标卡（7 列）：清爽纯白卡片 + 彩色图标徽章 */}
         <div className="md:col-span-7 grid grid-cols-2 gap-3.5">
-          {/* 1. 题库覆盖进度（深海岩青玻璃） */}
-          <div
-            className={`flex flex-col justify-between p-4 sm:p-5 ${LIQUID_GLASS_BASE} bg-gradient-to-br from-[#16314A]/76 to-[#234E73]/68 shadow-[inset_0_1.5px_1px_rgba(255,255,255,0.65),inset_0_-1.5px_2px_rgba(0,0,0,0.18),0_14px_30px_-10px_rgba(25,75,115,0.36)]`}
-          >
-            <div className="relative z-10">
+          {/* 1. 题库覆盖进度 */}
+          <div className="flex flex-col justify-between rounded-3xl border border-slate-100 bg-white p-4 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border-slate-800 dark:bg-slate-900 sm:p-5">
+            <div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-white/80">题库覆盖进度</span>
-                <span className={GLASS_ICON_BADGE}>
+                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">题库覆盖进度</span>
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-2xl bg-sky-50 text-sky-600 dark:bg-sky-950/60 dark:text-sky-300">
                   <BookOpen className="h-4 w-4" />
                 </span>
               </div>
-              <div className="mt-2.5 text-3xl font-bold text-white tabular-nums">
+              <div className="mt-2.5 text-3xl font-bold text-slate-900 tabular-nums dark:text-white">
                 {doneCount}{' '}
-                <span className="text-sm font-normal text-white/65">/ {questions.length}</span>
+                <span className="text-sm font-normal text-slate-400 dark:text-slate-500">/ {questions.length}</span>
               </div>
             </div>
-            <div className="relative z-10 mt-3.5">
-              <div className="h-1 w-full overflow-hidden rounded-full bg-white/22">
+            <div className="mt-3.5">
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
                 <div
-                  className="h-full rounded-full bg-sky-300/95 transition-all"
+                  className="h-full rounded-full bg-sky-500 transition-all"
                   style={{ width: `${coveragePct}%` }}
                 />
               </div>
             </div>
           </div>
 
-          {/* 2. 已掌握题数（深森墨绿玻璃） */}
-          <div
-            className={`flex flex-col justify-between p-4 sm:p-5 ${LIQUID_GLASS_BASE} bg-gradient-to-br from-[#0D382C]/76 to-[#17614C]/68 shadow-[inset_0_1.5px_1px_rgba(255,255,255,0.65),inset_0_-1.5px_2px_rgba(0,0,0,0.18),0_14px_30px_-10px_rgba(16,110,85,0.38)]`}
-          >
-            <div className="relative z-10">
+          {/* 2. 已掌握题数 */}
+          <div className="flex flex-col justify-between rounded-3xl border border-slate-100 bg-white p-4 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border-slate-800 dark:bg-slate-900 sm:p-5">
+            <div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-white/80">已掌握题数</span>
-                <span className={GLASS_ICON_BADGE}>
+                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">已掌握题数</span>
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-300">
                   <CheckCircle2 className="h-4 w-4" />
                 </span>
               </div>
-              <div className="mt-2.5 text-3xl font-bold text-white tabular-nums">
+              <div className="mt-2.5 text-3xl font-bold text-slate-900 tabular-nums dark:text-white">
                 {masteredCount}
               </div>
             </div>
-            <div className="relative z-10 mt-3">
-              <span className="inline-flex items-center rounded-full border border-white/20 bg-white/16 px-2.5 py-0.5 text-[11px] font-medium text-emerald-100 tabular-nums">
+            <div className="mt-3">
+              <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 tabular-nums dark:bg-emerald-950/50 dark:text-emerald-300">
                 收藏好题：{favorites.length} 题
               </span>
             </div>
           </div>
 
-          {/* 3. 待攻克错题（勃艮第酒红玻璃） */}
-          <div
-            className={`flex flex-col justify-between p-4 sm:p-5 ${LIQUID_GLASS_BASE} bg-gradient-to-br from-[#421826]/76 to-[#6B273B]/68 shadow-[inset_0_1.5px_1px_rgba(255,255,255,0.65),inset_0_-1.5px_2px_rgba(0,0,0,0.18),0_14px_30px_-10px_rgba(140,35,60,0.34)]`}
-          >
-            <div className="relative z-10">
+          {/* 3. 待攻克错题 */}
+          <div className="flex flex-col justify-between rounded-3xl border border-slate-100 bg-white p-4 shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:border-slate-800 dark:bg-slate-900 sm:p-5">
+            <div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-white/80">待攻克错题</span>
-                <span className={GLASS_ICON_BADGE}>
+                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">待攻克错题</span>
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-2xl bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-300">
                   <Target className="h-4 w-4" />
                 </span>
               </div>
-              <div className="mt-2.5 text-3xl font-bold text-white tabular-nums">
+              <div className="mt-2.5 text-3xl font-bold text-slate-900 tabular-nums dark:text-white">
                 {mistakeCount}
               </div>
             </div>
-            <div className="relative z-10 mt-3 text-xs text-rose-100/85 tabular-nums">
+            <div className="mt-3 text-xs font-medium text-slate-500 tabular-nums dark:text-slate-400">
               累计作答：{attemptsDesc.length} 次
             </div>
           </div>
 
-          {/* 4. 今日到期复习（烟熏古铜玻璃） */}
+          {/* 4. 今日到期复习 */}
           <button
             type="button"
             onClick={() => setShowDueDrawer((v) => !v)}
-            className={`flex flex-col justify-between p-4 text-left transition hover:brightness-110 active:scale-[0.99] sm:p-5 ${LIQUID_GLASS_BASE} bg-gradient-to-br from-[#3F2A16]/76 to-[#694622]/68 shadow-[inset_0_1.5px_1px_rgba(255,255,255,0.65),inset_0_-1.5px_2px_rgba(0,0,0,0.18),0_14px_30px_-10px_rgba(140,85,30,0.34)]`}
+            className="flex flex-col justify-between rounded-3xl border border-slate-100 bg-white p-4 text-left shadow-[0_2px_14px_rgba(15,23,42,0.04)] transition hover:border-amber-200 hover:shadow-[0_6px_22px_rgba(15,23,42,0.07)] active:scale-[0.99] dark:border-slate-800 dark:bg-slate-900 dark:hover:border-amber-800/70 sm:p-5"
           >
-            <div className="relative z-10 w-full">
+            <div className="w-full">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-white/75">今日到期复习</span>
-                <span className={GLASS_ICON_BADGE}>
+                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">今日到期复习</span>
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-2xl bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-300">
                   <Flame className="h-4 w-4" />
                 </span>
               </div>
-              <div className="mt-2.5 text-3xl font-bold text-white tabular-nums">
+              <div className="mt-2.5 text-3xl font-bold text-slate-900 tabular-nums dark:text-white">
                 {dueQuestions.length}
               </div>
             </div>
-            <div className="relative z-10 mt-3 text-xs font-medium text-amber-200">
+            <div className="mt-3 text-xs font-semibold text-amber-600 dark:text-amber-400">
               {dueQuestions.length > 0
                 ? showDueDrawer
                   ? '点击收起复习队列'

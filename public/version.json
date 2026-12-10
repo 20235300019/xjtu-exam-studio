@@ -1,5 +1,5 @@
 {
-  "latest_version": "2.1.6",
+  "latest_version": "2.1.7",
   "released_at": "2026-12-10",
   "release_notes_url": "https://github.com/20235300019/xjtu-exam-studio/releases",
   "apk_download_url": "https://github.com/20235300019/xjtu-exam-studio/releases/latest/download/xjtu-exam-studio-android-arm64.apk",
@@ -8,6 +8,18 @@
     "https://mirror.ghproxy.com/https://github.com/20235300019/xjtu-exam-studio/releases/latest/download/xjtu-exam-studio-android-arm64.apk"
   ],
   "changelog": [
+    {
+      "version": "2.1.7",
+      "date": "2026-12-10",
+      "title": "批改全题型回填、多选题与解析表格支持、考试日期实时同步、课程配图闭环与总览视觉升级",
+      "highlights": [
+        "修复 AI 批改导入漏掉选择题：handwrite_only 模式下仍附带全部题目 ID 与标准答案，卷面有作答痕迹的客观题可完整回填入库",
+        "完整支持多选题在线作答（复选切换、确认提交、全对/漏选/错选精确判定）与解析 Markdown 表格渲染",
+        "修复考试倒计时修改后与每日练习顶栏不同步，实现总览 Hero、倒计时与日均题量 0 毫秒全端实时联动",
+        "打通课程包本地图片资源（course_asset）在题干/选项/解析中的异步渲染、点击放大预览及 PDF 导出 DataURL 内联闭环",
+        "复习总览顶部 Hero 与四宫格数据卡视觉重构，复用每日练习深色低饱和渐变质感与清爽纯白统计卡"
+      ]
+    },
     {
       "version": "2.1.6",
       "date": "2026-12-10",

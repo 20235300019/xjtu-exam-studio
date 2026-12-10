@@ -436,6 +436,7 @@ export function DailyPracticePage() {
   const gatedQuestions = filterQuestionsByLearnedChapters(questions, effectiveAllowedSet);
   const pressure = computeCoursePressureStats({
     course,
+    examDate: coursePrefs.exam_date,
     questions: gatedQuestions,
     plans,
     latestMap,

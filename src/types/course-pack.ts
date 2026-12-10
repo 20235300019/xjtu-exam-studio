@@ -111,6 +111,8 @@ export const QuestionInputSchema = z.object({
   analysis: z.string().default(''),
   is_mock_reserved: z.boolean().optional().default(false),
   tags: z.array(z.string()).optional().default([]),
+  images: z.array(z.string()).optional(),
+  asset_refs: z.array(z.string()).optional(),
 });
 export type QuestionInput = z.infer<typeof QuestionInputSchema>;
 

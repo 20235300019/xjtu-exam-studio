@@ -187,7 +187,7 @@ export function SubmissionGraderPanel({
     triggerSyncCopyFeedback(
       copyRes,
       exportScope === 'handwrite_only' && handwriteCount > 0
-        ? `已复制批改指令（仅填空与大题 ${handwriteCount}/${questions.length} 题）并打开 ${aiTarget.label}，切回后直接粘贴即可入库！`
+        ? `已复制全部 ${questions.length} 题批改指令（含 ${handwriteCount} 道填空/大题及客观题）并打开 ${aiTarget.label}，切回后直接粘贴即可入库！`
         : `已复制 ${questions.length} 题批改指令并打开 ${aiTarget.label}，切回后直接粘贴即可入库！`,
     );
   };

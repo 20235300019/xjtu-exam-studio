@@ -28,6 +28,7 @@ function renderMarkdownLines(escapedText: string): string {
     if (/^[-*]\s+/.test(trimmed)) return true;
     if (/^\d+\.\s+/.test(trimmed)) return true;
     if (/^@@CB_\d+@@$/.test(trimmed)) return true;
+    if (/^@@TB_\d+@@$/.test(trimmed)) return true;
     return false;
   };
 
@@ -40,7 +41,7 @@ function renderMarkdownLines(escapedText: string): string {
       continue;
     }
 
-    if (/^@@CB_\d+@@$/.test(trimmed)) {
+    if (/^@@(?:CB|TB)_\d+@@$/.test(trimmed)) {
       out.push(trimmed);
       i++;
       continue;
@@ -128,8 +129,112 @@ function renderMarkdownLines(escapedText: string): string {
   return out.join('');
 }
 
+function splitTableRowCells(line: string): string[] {
+  const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+  return trimmed.split('|').map((cell) => cell.trim());
+}
+
+function isMarkdownTableSeparator(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed.includes('|')) return false;
+  const cells = splitTableRowCells(trimmed);
+  if (cells.length === 0) return false;
+  return cells.every((cell) => /^:?-{2,}:?$/.test(cell));
+}
+
+function parseTableAlignments(separatorLine: string): Array<'left' | 'center' | 'right'> {
+  return splitTableRowCells(separatorLine).map((cell) => {
+    const startsColon = cell.startsWith(':');
+    const endsColon = cell.endsWith(':');
+    if (startsColon && endsColon) return 'center';
+    if (endsColon) return 'right';
+    return 'left';
+  });
+}
+
+function extractMarkdownTables(escapedText: string): {
+  text: string;
+  tableBlocks: string[];
+} {
+  const lines = escapedText.split(/\r?\n/);
+  const outLines: string[] = [];
+  const tableBlocks: string[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const headerLine = lines[i];
+    const nextLine = i + 1 < lines.length ? lines[i + 1] : '';
+
+    if (
+      headerLine.includes('|') &&
+      isMarkdownTableSeparator(nextLine)
+    ) {
+      const headers = splitTableRowCells(headerLine);
+      const alignments = parseTableAlignments(nextLine);
+      const bodyRows: string[][] = [];
+      let j = i + 2;
+      while (j < lines.length) {
+        const rowLine = lines[j].trim();
+        if (!rowLine || !rowLine.includes('|') || /^@@(?:CB|MB)_\d+@@$/.test(rowLine)) {
+          break;
+        }
+        bodyRows.push(splitTableRowCells(rowLine));
+        j++;
+      }
+
+      const colCount = Math.max(headers.length, alignments.length);
+      const alignClass = (colIdx: number) => {
+        const align = alignments[colIdx] ?? 'left';
+        if (align === 'center') return 'text-center';
+        if (align === 'right') return 'text-right';
+        return 'text-left';
+      };
+
+      const thHtml = Array.from({ length: colCount }, (_, idx) => {
+        const content = headers[idx] ?? '';
+        return `<th class="border-b border-r border-slate-200 px-3 py-2 font-semibold last:border-r-0 dark:border-slate-700 ${alignClass(idx)}">${content}</th>`;
+      }).join('');
+
+      const tbodyHtml =
+        bodyRows.length > 0
+          ? bodyRows
+              .map((row) => {
+                const tds = Array.from({ length: colCount }, (_, idx) => {
+                  const content = row[idx] ?? '';
+                  return `<td class="border-r border-slate-200 px-3 py-2 last:border-r-0 dark:border-slate-700/80 ${alignClass(idx)}">${content}</td>`;
+                }).join('');
+                return `<tr class="even:bg-slate-50/50 dark:even:bg-slate-800/30">${tds}</tr>`;
+              })
+              .join('')
+          : '';
+
+      const tableHtml = [
+        '<div class="my-2.5 max-w-full overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700/80">',
+        '<table class="min-w-full border-collapse text-xs sm:text-sm">',
+        `<thead class="bg-slate-100/85 text-slate-800 dark:bg-slate-800/90 dark:text-slate-100"><tr>${thHtml}</tr></thead>`,
+        tbodyHtml
+          ? `<tbody class="divide-y divide-slate-200 bg-white text-slate-700 dark:divide-slate-700/80 dark:bg-slate-900/60 dark:text-slate-200">${tbodyHtml}</tbody>`
+          : '',
+        '</table>',
+        '</div>',
+      ].join('');
+
+      const tbIdx = tableBlocks.length;
+      tableBlocks.push(tableHtml);
+      outLines.push(`@@TB_${tbIdx}@@`);
+      i = j;
+      continue;
+    }
+
+    outLines.push(headerLine);
+    i++;
+  }
+
+  return { text: outLines.join('\n'), tableBlocks };
+}
+
 /**
- * 同步渲染 题目/解析 富文本：围栏代码块 + 行内代码 + KaTeX 块级/行内公式 + 轻量加粗与换行（可选 Markdown 块级排版）
+ * 同步渲染 题目/解析 富文本：围栏代码块 + 行内代码 + KaTeX 块级/行内公式 + Markdown 表格 + 轻量加粗与换行（可选 Markdown 块级排版）
  * 纯函数实现，既可用于浏览器实时渲染，也可直接用于离线 A4 打印视图零闪烁渲染。
  */
 export function renderRichTextToHtml(text: string, options?: RenderRichTextOptions): string {
@@ -197,11 +302,38 @@ export function renderRichTextToHtml(text: string, options?: RenderRichTextOptio
     return `@@MB_${idx}@@`;
   });
 
-  // 4. 转义正文并处理加粗与换行（或 Markdown 块级排版）
+  // 3.5 提取 Markdown 图片 ![alt](src)
+  const imageBlocks: string[] = [];
+  s = s.replace(/!\[([^\]]*)\]\(([^)\n]+)\)/g, (_, alt: string, rawSrc: string) => {
+    const trimmedSrc = rawSrc.trim().replace(/^<|>$/g, '');
+    if (!trimmedSrc) return _;
+    const idx = imageBlocks.length;
+    const isExternal = /^(?:https?:|data:|blob:|\/\/)/i.test(trimmedSrc);
+    if (isExternal) {
+      imageBlocks.push(
+        `<span class="course-asset-wrap my-2 block"><img src="${escapeHtml(trimmedSrc)}" alt="${escapeHtml(alt)}" class="course-asset-img max-h-80 max-w-full cursor-zoom-in rounded-xl border border-slate-200 bg-white object-contain shadow-xs dark:border-slate-700" loading="lazy" /></span>`,
+      );
+    } else {
+      const normalized = trimmedSrc
+        .replace(/\\/g, '/')
+        .replace(/^(?:\.\/)+/, '')
+        .replace(/^\/+/, '')
+        .replace(/\/{2,}/g, '/');
+      imageBlocks.push(
+        `<span class="course-asset-wrap my-2 block"><img data-course-asset-src="${escapeHtml(normalized)}" alt="${escapeHtml(alt)}" class="course-asset-img max-h-80 max-w-full cursor-zoom-in rounded-xl border border-slate-200 bg-white object-contain shadow-xs dark:border-slate-700" style="display:none;" /></span>`,
+      );
+    }
+    return `@@IMG_${idx}@@`;
+  });
+
+  // 4. 转义正文并处理加粗、Markdown 表格与换行（或 Markdown 块级排版）
   s = escapeHtml(s).replace(
     /\*\*([^*\n]+)\*\*/g,
-    '<strong class="font-semibold text-slate-900">$1</strong>',
+    '<strong class="font-semibold text-slate-900 dark:text-slate-100">$1</strong>',
   );
+
+  const { text: textWithTables, tableBlocks } = extractMarkdownTables(s);
+  s = textWithTables;
 
   if (options?.markdown) {
     s = renderMarkdownLines(s);
@@ -210,6 +342,8 @@ export function renderRichTextToHtml(text: string, options?: RenderRichTextOptio
   }
 
   // 5. 还原占位符
+  s = s.replace(/(?:<br\/>)?@@TB_(\d+)@@(?:<br\/>)?/g, (_, idx) => tableBlocks[Number(idx)] ?? '');
+  s = s.replace(/@@IMG_(\d+)@@/g, (_, idx) => imageBlocks[Number(idx)] ?? '');
   s = s.replace(/@@MB_(\d+)@@/g, (_, idx) => mathBlocks[Number(idx)] ?? '');
   s = s.replace(/@@IC_(\d+)@@/g, (_, idx) => inlineCodes[Number(idx)] ?? '');
   s = s.replace(/(?:<br\/>)?@@CB_(\d+)@@(?:<br\/>)?/g, (_, idx) => codeBlocks[Number(idx)] ?? '');

@@ -1,3 +1,4 @@
+import { computeExamCountdown } from './study-analytics';
 import type {
   AttemptRecord,
   CourseStudyPrefs,
@@ -530,15 +531,25 @@ export function mergeWeekdayWithDeferred(params: {
 }
 
 function parseDaysRemainingFromWindow(params: {
+  examDate?: string | null;
   examWindow?: string;
   plans: StudyPlanRecord[];
   scheduleProfile?: ScheduleProfile | null;
   currentWeekHint?: number;
   today: Date;
 }): number {
-  const { examWindow = '', plans, scheduleProfile, currentWeekHint, today } = params;
+  const { examDate, examWindow = '', plans, scheduleProfile, currentWeekHint, today } = params;
 
-  // 1. 优先识别显式 YYYY-MM-DD 日期
+  // 0. 优先使用用户自定义的 examDate（YYYY-MM-DD），与 computeExamCountdown 保持同一口径
+  if (examDate && examDate.trim()) {
+    const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    const countdown = computeExamCountdown(examDate, todayStr);
+    if (countdown.status !== 'unset' && countdown.daysLeft !== null) {
+      return Math.max(1, countdown.daysLeft);
+    }
+  }
+
+  // 1. 其次识别 course.exam_window 中的显式 YYYY-MM-DD 日期
   const isoMatch = examWindow.match(/(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
   if (isoMatch) {
     const target = new Date(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]));
@@ -577,6 +588,7 @@ function parseDaysRemainingFromWindow(params: {
 /** 计算当前学科动态剩余压力指标（距考试剩 X 天 · 本科剩余未做 Y 题 · 当前日均 Z 题） */
 export function computeCoursePressureStats(params: {
   course?: InstalledCourseRecord | null;
+  examDate?: string | null;
   questions: QuestionRecord[];
   plans: StudyPlanRecord[];
   latestMap: Map<string, AttemptRecord>;
@@ -587,6 +599,7 @@ export function computeCoursePressureStats(params: {
 }): CoursePressureStats {
   const {
     course,
+    examDate,
     questions,
     plans,
     latestMap,
@@ -609,6 +622,7 @@ export function computeCoursePressureStats(params: {
   }
 
   const daysRemaining = parseDaysRemainingFromWindow({
+    examDate,
     examWindow: course?.exam_window,
     plans,
     scheduleProfile,

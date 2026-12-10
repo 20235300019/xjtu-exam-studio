@@ -16,3 +16,4 @@ export * from './schedule-builder';
 export * from './pwa-install';
 export * from './plan-selection';
 export * from './contextual-hints';
+export * from './multi-choice';

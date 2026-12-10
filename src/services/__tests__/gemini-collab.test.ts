@@ -247,9 +247,14 @@ pitfall_tag: 无
       questions: mixedItems.map((m) => m.question),
       exportScope: 'handwrite_only',
     });
-    expect(handwritePrompt).toContain('仅含填空与大题导出（手写 3 题 / 原卷共 6 题）');
-    expect(handwritePrompt).toContain('仅批改手写卷面上实际出现的对应题号');
-    expect(handwritePrompt).toContain('未导出至手写卷·勿判漏做');
+    expect(handwritePrompt).toContain('仅含填空与大题导出（手写 3 题 / 原卷共 6 题');
+    expect(handwritePrompt).toContain('凡是卷面上有作答痕迹的题目（包括选择题），请全部输出到 `records` 中');
+    expect(handwritePrompt).toContain('卷面空白未做的题目请直接跳过或将 `result` 标为 `unanswered`');
+    // 即使在 handwrite_only 模式下，批改提示词仍包含全部客观题 ID、题干与标准答案供 AI 批改回填
+    expect(handwritePrompt).toContain(allDemoQs[0].id);
+    expect(handwritePrompt).toContain(allDemoQs[1].id);
+    expect(handwritePrompt).toContain(multiChoiceSample.id);
+    expect(handwritePrompt).toContain(allDemoQs[0].answer);
   });
 
   it('开放式 AI 跳转目标解析与旧版 gemini_app_url 无缝迁移正常工作', () => {

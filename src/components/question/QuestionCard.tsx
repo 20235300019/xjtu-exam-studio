@@ -18,9 +18,10 @@ import {
   Wand2,
   XCircle,
 } from 'lucide-react';
+import { CourseAssetGallery } from '@/components/math/CourseAssetGallery';
 import { RichText } from '@/components/math/RichText';
 import { ScratchpadDrawer } from '@/components/question/ScratchpadDrawer';
-import { triggerContextualHintOnce } from '@/core';
+import { evaluateMultiChoiceAnswer, triggerContextualHintOnce } from '@/core';
 import { db, nowIso } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
 import type { AttemptRecord, AttemptResult, QuestionRecord, QuestionType } from '@/types';
@@ -96,6 +97,8 @@ export function QuestionCard({
   const [qaExpanded, setQaExpanded] = useState(true);
   const [collapsedNoteIds, setCollapsedNoteIds] = useState<Record<string, boolean>>({});
   const [pickedOpt, setPickedOpt] = useState<string | null>(null);
+  const [pickedMulti, setPickedMulti] = useState<string[]>([]);
+  const [multiSubmitted, setMultiSubmitted] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   const handleRecordResultWithHint = (result: AttemptResult) => {
@@ -122,6 +125,12 @@ export function QuestionCard({
   }, [defaultShowSolution]);
 
   useEffect(() => {
+    setPickedOpt(null);
+    setPickedMulti([]);
+    setMultiSubmitted(false);
+  }, [question.id]);
+
+  useEffect(() => {
     if (!showMoreMenu) return;
     const onDown = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
@@ -136,8 +145,11 @@ export function QuestionCard({
   const latestBadge = latestAttempt ? RESULT_META[latestAttempt.result] : null;
   const hasOptions = Array.isArray(question.options) && question.options.length > 0;
 
+  const isMultiChoice = question.q_type === 'multi_choice';
   const expectedAnswerLetter = question.answer.trim().charAt(0).toUpperCase();
-  const pickedIsCorrect = pickedOpt !== null && expectedAnswerLetter === pickedOpt;
+  const pickedIsCorrect = !isMultiChoice && pickedOpt !== null && expectedAnswerLetter === pickedOpt;
+  const multiEval =
+    isMultiChoice && multiSubmitted ? evaluateMultiChoiceAnswer(pickedMulti, question.answer) : null;
 
   const stateCardCls = examLocked
     ? 'bg-white dark:bg-slate-900 dark:border dark:border-slate-800/80'
@@ -151,6 +163,21 @@ export function QuestionCard({
 
   const handleOptionClick = (optText: string) => {
     const letter = optText.trim().charAt(0).toUpperCase();
+    if (isMultiChoice) {
+      setPickedMulti((prev) => {
+        const next = prev.includes(letter)
+          ? prev.filter((x) => x !== letter)
+          : [...prev, letter].sort();
+        if (examLocked) {
+          onExamPickOption?.(next.join(''));
+        }
+        return next;
+      });
+      if (!examLocked && multiSubmitted) {
+        setMultiSubmitted(false);
+      }
+      return;
+    }
     setPickedOpt(letter);
     if (examLocked) {
       onExamPickOption?.(letter);
@@ -303,25 +330,45 @@ export function QuestionCard({
         </div>
       </div>
 
-      {/* 题干 */}
-      <RichText text={question.stem} lazy={lazyMath} className="text-[15px] text-slate-900 dark:text-slate-100" />
+      {/* 题干与附带图集 */}
+      <RichText
+        text={question.stem}
+        courseId={question.course_id}
+        lazy={lazyMath}
+        className="text-[15px] text-slate-900 dark:text-slate-100"
+      />
+      <CourseAssetGallery
+        courseId={question.course_id}
+        paths={[...(question.images ?? []), ...(question.asset_refs ?? [])]}
+      />
 
       {/* 选项（互动点选） */}
       {hasOptions && (
         <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
           {question.options!.map((opt, idx) => {
             const letter = opt.trim().charAt(0).toUpperCase();
-            const isPicked = pickedOpt === letter;
-            const isCorrect = !examLocked && showSolution && expectedAnswerLetter === letter;
+            const isPicked = isMultiChoice ? pickedMulti.includes(letter) : pickedOpt === letter;
+            const isCorrect = isMultiChoice
+              ? !examLocked &&
+                (multiSubmitted || showSolution) &&
+                Boolean(
+                  (multiEval
+                    ? multiEval.expectedLetters
+                    : evaluateMultiChoiceAnswer([], question.answer).expectedLetters
+                  ).includes(letter),
+                )
+              : !examLocked && showSolution && expectedAnswerLetter === letter;
 
             let optStyle =
               'border-slate-200 bg-slate-50/70 text-slate-800 hover:border-blue-300 hover:bg-blue-50/40 dark:border-slate-700/80 dark:bg-slate-800/60 dark:text-slate-200 dark:hover:border-blue-500/60 dark:hover:bg-slate-800';
-            if (examLocked && isPicked) {
+            if ((examLocked || (isMultiChoice && !multiSubmitted && !showSolution)) && isPicked) {
               optStyle =
                 'border-blue-500 bg-blue-50 text-blue-950 ring-1 ring-blue-300 dark:border-blue-400 dark:bg-blue-950/60 dark:text-blue-100 dark:ring-blue-500/40';
             } else if (isCorrect) {
               optStyle =
-                'border-emerald-400 bg-emerald-50 text-emerald-950 dark:border-emerald-500/70 dark:bg-emerald-950/50 dark:text-emerald-100';
+                isMultiChoice && !isPicked
+                  ? 'border-emerald-400 border-dashed bg-emerald-50/75 text-emerald-950 dark:border-emerald-500/70 dark:bg-emerald-950/40 dark:text-emerald-100'
+                  : 'border-emerald-400 bg-emerald-50 text-emerald-950 dark:border-emerald-500/70 dark:bg-emerald-950/50 dark:text-emerald-100';
             } else if (!examLocked && isPicked && !isCorrect) {
               optStyle =
                 'border-rose-400 bg-rose-50 text-rose-950 dark:border-rose-500/70 dark:bg-rose-950/50 dark:text-rose-100';
@@ -332,17 +379,52 @@ export function QuestionCard({
                 key={idx}
                 type="button"
                 onClick={() => handleOptionClick(opt)}
-                className={`rounded-lg border px-3 py-2 text-left text-sm transition ${optStyle}`}
+                className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-left text-sm transition ${optStyle}`}
               >
-                <RichText text={opt} lazy={lazyMath} />
+                {isMultiChoice && (
+                  <span
+                    className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[11px] font-bold transition ${
+                      isPicked
+                        ? 'border-blue-600 bg-blue-600 text-white dark:border-blue-400 dark:bg-blue-500'
+                        : 'border-slate-300 bg-white text-transparent dark:border-slate-600 dark:bg-slate-900'
+                    }`}
+                  >
+                    ✓
+                  </span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <RichText text={opt} courseId={question.course_id} lazy={lazyMath} />
+                </div>
               </button>
             );
           })}
         </div>
       )}
 
-      {/* 客观题点选后一键确认结果条 */}
-      {!examLocked && pickedOpt && (
+      {/* 多选题确认提交按钮 */}
+      {!examLocked && hasOptions && isMultiChoice && (
+        <div className="no-print mt-2.5 flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            disabled={pickedMulti.length === 0}
+            onClick={() => {
+              setMultiSubmitted(true);
+              setShowSolution(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 dark:disabled:bg-slate-800 dark:disabled:text-slate-500"
+          >
+            确认提交（已选 {pickedMulti.length} 项）
+          </button>
+          {pickedMulti.length > 0 && !multiSubmitted && (
+            <span className="text-xs text-slate-500 dark:text-slate-400">
+              当前已选：{pickedMulti.join('、')}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* 单选/判断题点选后一键确认结果条 */}
+      {!examLocked && !isMultiChoice && pickedOpt && (
         <div
           className={`no-print mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs ${
             pickedIsCorrect
@@ -363,6 +445,48 @@ export function QuestionCard({
             }`}
           >
             {pickedIsCorrect ? '一键记为已掌握' : '记入错题并填错因'}
+          </button>
+        </div>
+      )}
+
+      {/* 多选题提交后精确判定结果条（全对 / 漏选 / 错选） */}
+      {!examLocked && isMultiChoice && multiSubmitted && multiEval && (
+        <div
+          className={`no-print mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs ${
+            multiEval.status === 'exact'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-200'
+              : multiEval.status === 'partial'
+                ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200'
+                : 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-200'
+          }`}
+        >
+          <span className="font-semibold">
+            {multiEval.status === 'exact'
+              ? `🎉 全对！你选了 ${multiEval.pickedText}，与标准答案完全一致。`
+              : multiEval.status === 'partial'
+                ? `△ 漏选！你选了 ${multiEval.pickedText}（漏选 ${multiEval.missedLetters.join('、')}），标准答案为 ${multiEval.expectedText}`
+                : `✕ 错选！你选了 ${multiEval.pickedText}，标准答案为 ${multiEval.expectedText}`}
+          </span>
+          <button
+            type="button"
+            onClick={() =>
+              handleRecordResultWithHint(
+                multiEval.status === 'exact'
+                  ? 'correct'
+                  : multiEval.status === 'partial'
+                    ? 'partial'
+                    : 'wrong',
+              )
+            }
+            className={`rounded-lg px-2.5 py-1 font-semibold text-white transition ${
+              multiEval.status === 'exact'
+                ? 'bg-emerald-600 hover:bg-emerald-700'
+                : multiEval.status === 'partial'
+                  ? 'bg-amber-600 hover:bg-amber-700'
+                  : 'bg-rose-600 hover:bg-rose-700'
+            }`}
+          >
+            {multiEval.status === 'exact' ? '一键记为已掌握' : '记入错题并填错因'}
           </button>
         </div>
       )}
@@ -408,7 +532,7 @@ export function QuestionCard({
           {question.analysis && (
             <div className="mt-2 border-t border-emerald-200/70 pt-2 dark:border-emerald-800/60">
               <div className="mb-1 text-xs font-bold text-emerald-800 dark:text-emerald-300">【详细解析】</div>
-              <RichText text={question.analysis} className="text-slate-800 dark:text-slate-200" />
+              <RichText text={question.analysis} courseId={question.course_id} className="text-slate-800 dark:text-slate-200" />
             </div>
           )}
         </div>

@@ -1,6 +1,7 @@
 import katexCssText from 'katex/dist/katex.min.css?raw';
 import type { ExportScope } from '@/core/study-scheduler';
 import { renderRichTextToHtml } from '@/core/rich-text';
+import { isCourseAssetPath, normalizeCourseAssetPath, resolveCourseAssetDataUrl } from '@/services/course-assets';
 import { useAppStore } from '@/stores/useAppStore';
 import { getAndroidFileBridge, saveBlobLocally } from '@/services/local-file-saver';
 import type { InstalledCourseRecord, QuestionRecord, SectionTag } from '@/types';
@@ -131,6 +132,20 @@ export function buildPrintablePaperContentHtml(opts: PrintablePaperOptions): str
         }
       }
 
+      const assetRefs = Array.from(
+        new Set([...(q.images ?? []), ...(q.asset_refs ?? [])].map((x) => String(x || '').trim()).filter(Boolean)),
+      );
+      const assetsHtml =
+        assetRefs.length > 0
+          ? `<div class="q-assets">${assetRefs
+              .map((ref, idx) =>
+                isCourseAssetPath(ref)
+                  ? `<img data-course-asset-src="${escapeHtml(normalizeCourseAssetPath(ref))}" alt="题目配图 ${idx + 1}" class="course-asset-img q-asset-img" style="display:none;" />`
+                  : `<img src="${escapeHtml(ref)}" alt="题目配图 ${idx + 1}" class="course-asset-img q-asset-img" />`,
+              )
+              .join('')}</div>`
+          : '';
+
       bodyHtml += `
         <div class="q-item">
           <div class="q-head">
@@ -146,6 +161,7 @@ export function buildPrintablePaperContentHtml(opts: PrintablePaperOptions): str
             <span class="q-id">${escapeHtml(q.id)}</span>
           </div>
           <div class="q-stem">${renderRichTextToHtml(q.stem)}</div>
+          ${assetsHtml}
           ${
             optsArr.length > 0
               ? `<div class="options-grid">${optsArr
@@ -345,6 +361,20 @@ export function buildOfflinePrintableHtml(opts: PrintablePaperOptions): string {
     .tag-blind { background: #fef3c7; color: #92400e; }
     .tag-extra { background: #fee2e2; color: #b91c1c; }
     .q-id { margin-left: auto; font-family: Consolas, monospace; color: #94a3b8; font-size: 8pt; }
+    .q-assets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 6px 0 4px;
+    }
+    .course-asset-img, .q-asset-img {
+      max-width: 100%;
+      max-height: 240px;
+      border-radius: 8px;
+      border: 1px solid #e2e8f0;
+      object-fit: contain;
+      background: #ffffff;
+    }
     .options-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -420,6 +450,49 @@ export function formatPdfSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+async function inlineCourseAssetsInContainer(
+  host: HTMLElement,
+  courseId?: string,
+): Promise<void> {
+  const imgs = Array.from(
+    host.querySelectorAll<HTMLImageElement>('img[data-course-asset-src]'),
+  );
+  if (imgs.length === 0) return;
+
+  await Promise.all(
+    imgs.map(async (img) => {
+      const assetPath = img.getAttribute('data-course-asset-src') || '';
+      if (!courseId || !assetPath) {
+        img.remove();
+        return;
+      }
+      const dataUrl = await resolveCourseAssetDataUrl(courseId, assetPath);
+      if (!dataUrl) {
+        img.remove();
+        return;
+      }
+      await new Promise<void>((resolve) => {
+        const timer = window.setTimeout(() => resolve(), 3000);
+        img.onload = () => {
+          window.clearTimeout(timer);
+          resolve();
+        };
+        img.onerror = () => {
+          window.clearTimeout(timer);
+          img.remove();
+          resolve();
+        };
+        img.src = dataUrl;
+        img.style.display = 'block';
+        if (img.complete) {
+          window.clearTimeout(timer);
+          resolve();
+        }
+      });
+    }),
+  );
+}
+
 /**
  * 纯前端离线生成多页 A4 真 .pdf 文件（无需打印弹窗，100% 保留中文与 KaTeX 数学公式）：
  * - 按页眉 / 避坑框 / 分区标题 / 单道题目逐块离屏渲染高 DPI Canvas（2x）再分页拼装，
@@ -490,6 +563,11 @@ export async function generatePaperPdf(
   document.body.appendChild(host);
 
   try {
+    // 内联课程包本地图片为 DataURL，确保离屏 html2canvas 清晰渲染配图
+    const effectiveCourseId = opts.course?.id ?? opts.items[0]?.question.course_id;
+    await inlineCourseAssetsInContainer(host, effectiveCourseId);
+    checkAborted();
+
     // 等待本地 KaTeX 字体与 DOM 排版稳定
     if (document.fonts && document.fonts.ready) {
       await document.fonts.ready;
