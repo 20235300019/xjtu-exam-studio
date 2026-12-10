@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { RichText } from '@/components/math/RichText';
+import { AiQuickSwitchBar } from '@/components/ui/AiQuickSwitchBar';
 import { CopyButton } from '@/components/ui/CopyButton';
 import { launchAiTarget, resolveAiLaunchTarget } from '@/services/ai-launcher';
 import {
@@ -261,7 +262,10 @@ export function AskAiModal({
             className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:bg-slate-900"
           />
 
-          {/* 操作按钮栏：左下轻量次级按钮，右下主推 Gemini 协同 */}
+          {/* 1 秒快捷切换常用 AI 胶囊条 */}
+          <AiQuickSwitchBar currentTarget={aiTarget} />
+
+          {/* 操作按钮栏：左下轻量次级按钮，右下主推 AI 协同 */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <CopyButton

@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { RichText } from '@/components/math/RichText';
 import { ScratchpadDrawer } from '@/components/question/ScratchpadDrawer';
+import { triggerContextualHintOnce } from '@/core';
 import { db, nowIso } from '@/storage';
 import { useAppStore } from '@/stores/useAppStore';
 import type { AttemptRecord, AttemptResult, QuestionRecord, QuestionType } from '@/types';
@@ -96,6 +97,13 @@ export function QuestionCard({
   const [collapsedNoteIds, setCollapsedNoteIds] = useState<Record<string, boolean>>({});
   const [pickedOpt, setPickedOpt] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const handleRecordResultWithHint = (result: AttemptResult) => {
+    if (result === 'wrong' || result === 'partial') {
+      triggerContextualHintOnce('mistake_auto_collected', showToast);
+    }
+    onRecordResult(result);
+  };
 
   const qaNotes = useLiveQuery(
     async () => {
@@ -349,7 +357,7 @@ export function QuestionCard({
           </span>
           <button
             type="button"
-            onClick={() => onRecordResult(pickedIsCorrect ? 'correct' : 'wrong')}
+            onClick={() => handleRecordResultWithHint(pickedIsCorrect ? 'correct' : 'wrong')}
             className={`rounded-lg px-2.5 py-1 font-semibold text-white transition ${
               pickedIsCorrect ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'
             }`}
@@ -363,18 +371,21 @@ export function QuestionCard({
       {!examLocked &&
         latestAttempt &&
         (latestAttempt.error_tags.length > 0 || latestAttempt.feedback) && (
-          <div className="no-print mt-3 flex flex-wrap items-center gap-1.5 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
-            <span className="font-semibold text-slate-500">上次复盘：</span>
+          <div className="no-print mt-3 flex flex-wrap items-center gap-1.5 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600 dark:border dark:border-slate-700/60 dark:bg-slate-800/70 dark:text-slate-300">
+            <span className="font-semibold text-slate-500 dark:text-slate-400">上次复盘：</span>
             {latestAttempt.error_tags.map((tag) => (
               <span
                 key={tag}
-                className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800"
+                className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
               >
                 #{tag}
               </span>
             ))}
             {latestAttempt.feedback && (
-              <span className="text-slate-700">{latestAttempt.feedback}</span>
+              <RichText
+                text={latestAttempt.feedback}
+                className="w-full leading-relaxed text-slate-700 dark:text-slate-200"
+              />
             )}
           </div>
         )}
@@ -509,7 +520,15 @@ export function QuestionCard({
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setShowSolution((v) => !v)}
+              onClick={() => {
+                setShowSolution((v) => {
+                  const next = !v;
+                  if (next) {
+                    triggerContextualHintOnce('solution_select_ask_ai', showToast);
+                  }
+                  return next;
+                });
+              }}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
               {showSolution ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
@@ -564,7 +583,7 @@ export function QuestionCard({
             </button>
             <button
               type="button"
-              onClick={() => onRecordResult('partial')}
+              onClick={() => handleRecordResultWithHint('partial')}
               className="inline-flex items-center gap-1 rounded-lg border border-orange-200 bg-orange-50 px-2.5 py-1.5 text-xs font-semibold text-orange-800 transition hover:bg-orange-100 dark:border-orange-800/60 dark:bg-orange-950/50 dark:text-orange-300 dark:hover:bg-orange-900/60"
             >
               <HelpCircle className="h-3.5 w-3.5" />
@@ -572,7 +591,7 @@ export function QuestionCard({
             </button>
             <button
               type="button"
-              onClick={() => onRecordResult('wrong')}
+              onClick={() => handleRecordResultWithHint('wrong')}
               className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 dark:border-rose-800/60 dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-900/60"
             >
               <XCircle className="h-3.5 w-3.5" />

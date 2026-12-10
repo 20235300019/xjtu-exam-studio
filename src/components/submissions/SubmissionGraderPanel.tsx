@@ -20,6 +20,7 @@ import {
 import { detectPlanFromFilename } from '@/core/plan-detector';
 import { MascotSticker } from '@/components/mascot/MascotSticker';
 import { getCourseMascot } from '@/components/mascot/mascot-config';
+import { AiQuickSwitchBar } from '@/components/ui/AiQuickSwitchBar';
 import { CopyButton } from '@/components/ui/CopyButton';
 import { launchAiTarget, resolveAiLaunchTarget } from '@/services/ai-launcher';
 import {
@@ -96,8 +97,9 @@ export function SubmissionGraderPanel({
   const fallbackTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const [uploading, setUploading] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const [pastePanelOpen, setPastePanelOpen] = useState(false);
+  const [pastePanelOpen, setPastePanelOpen] = useState(true);
   const [pasteText, setPasteText] = useState('');
   const [autoRefreshWeekend, setAutoRefreshWeekend] = useState(true);
   const [importingPaste, setImportingPaste] = useState(false);
@@ -110,7 +112,7 @@ export function SubmissionGraderPanel({
   const [submittingManual, setSubmittingManual] = useState(false);
 
   useEffect(() => {
-    setPastePanelOpen(false);
+    setPastePanelOpen(true);
     setPasteText('');
     setPasteError('');
     setLastImportSummary('');
@@ -318,6 +320,7 @@ export function SubmissionGraderPanel({
         await updatePlanStatus(targetPlan.id, targetPlan.course_id, 'submitted');
       }
 
+      setPanelOpen(true);
       setExpanded(true);
       showToast(`已将手写 PDF 离线保存至本机：${file.name}`, 'success');
       if (targetPlan.id !== plan.id) {
@@ -406,128 +409,135 @@ export function SubmissionGraderPanel({
         ? `✓ 已批改入库 (${submissions.length})`
         : '✓ 已批改入库'
       : submissions.length === 0
-        ? `${aiTarget.label} 协同 / PDF 存档`
+        ? `${aiTarget.label} 批改`
         : `📄 已存 ${submissions.length} 份`;
 
   return (
-    <section className="no-print rounded-3xl bg-gradient-to-br from-blue-50/85 to-indigo-50/55 px-5 py-4 shadow-[0_2px_14px_rgba(37,99,235,0.06)]">
-      {/* 卡片顶部：标题与主/次级按钮 */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <section
+      className={`no-print border border-blue-100/80 bg-gradient-to-br from-blue-50/85 to-indigo-50/55 shadow-[0_2px_14px_rgba(37,99,235,0.06)] transition dark:border-blue-900/50 dark:from-blue-950/35 dark:to-indigo-950/30 dark:shadow-none ${
+        panelOpen ? 'rounded-3xl px-4 py-3.5 sm:px-5 sm:py-4' : 'rounded-full px-4 py-2'
+      }`}
+    >
+      <input
+        ref={fileRef}
+        type="file"
+        accept="application/pdf,.pdf"
+        className="hidden"
+        onChange={(e) => handleUploadPdf(e.target.files?.[0])}
+      />
+
+      {!panelOpen ? (
         <button
           type="button"
-          onClick={() => setExpanded((v) => !v)}
-          className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-        >
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-2xl bg-blue-600/10 text-blue-600">
-            <Sparkles className="h-4 w-4" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-slate-900 sm:text-sm">
-              <span className="truncate">GoodNotes 手写 PDF 交卷 &amp; AI 批改</span>
-              <span className="shrink-0 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
-                {statusBadge}
-              </span>
-            </div>
-            <p className="truncate text-[11px] text-slate-500">
-              上传 PDF 离线存档，一键复制指令跳转 {aiTarget.label} 批改后回填入库（或手动四档自评）
-            </p>
-          </div>
-        </button>
-
-        <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
-          <input
-            ref={fileRef}
-            type="file"
-            accept="application/pdf,.pdf"
-            className="hidden"
-            onChange={(e) => handleUploadPdf(e.target.files?.[0])}
-          />
-
-          {/* 主按钮：同步复制并跳转配置好的 AI 目标 */}
-          <button
-            type="button"
-            onClick={handleCopyAndJumpAi}
-            className="inline-flex items-center gap-1.5 rounded-2xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm shadow-blue-600/20 transition hover:bg-blue-700 active:scale-[0.98]"
-          >
-            <ExternalLink className="h-3.5 w-3.5" />
-            📋 复制指令并跳转 {aiTarget.label}
-          </button>
-
-          {/* 次级轻量复制按钮：仅复制批改提示词 */}
-          <CopyButton
-            text={() => {
-              if (questions.length === 0) {
-                throw new Error('当前筛选下暂无题目，请先切回「标准档」');
-              }
-              return prebuiltPrompt;
-            }}
-            label="复制批改词"
-            copiedLabel="已复制"
-            title="仅复制批改提示词"
-            aria-label="仅复制批改提示词"
-            onCopied={() =>
-              showToast(`已复制当前试卷完整批改指令（${questions.length} 题）`, 'success')
-            }
-            onError={(err) => {
-              if (questions.length === 0) {
-                showToast(
-                  err instanceof Error ? err.message : '当前筛选下暂无题目，请先切回「标准档」',
-                  'error',
-                );
-              } else {
-                setCopyFallbackOpen(true);
-              }
-            }}
-            className="rounded-2xl px-3 shadow-2xs data-[status=idle]:border-slate-200/90 data-[status=idle]:bg-white/90 data-[status=idle]:text-slate-700 data-[status=idle]:hover:bg-white data-[status=idle]:hover:text-blue-700"
-          />
-
-          {/* 次级按钮：上传手写 PDF 本地存档 */}
-          <button
-            type="button"
-            disabled={uploading}
-            onClick={() => fileRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-2xl border border-blue-200 bg-white/90 px-3 py-2 text-xs font-semibold text-blue-700 transition hover:bg-blue-50 disabled:opacity-50"
-          >
-            <FileUp className="h-3.5 w-3.5" />
-            {uploading ? '保存中...' : '上传交卷'}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setExpanded((v) => !v)}
-            aria-label="展开或收起本地 PDF 列表"
-            title="展开/收起本地 PDF 存档"
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-white/80 text-slate-600 transition hover:bg-white"
-          >
-            <ChevronDown
-              className={`h-4 w-4 transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}
-            />
-          </button>
-        </div>
-      </div>
-
-      {/* 卡片内联可折叠：「📥 粘贴 Gemini 回复并入库」面板 */}
-      <div className="mt-3 rounded-2xl border border-indigo-100/90 bg-white/85 px-3.5 py-2.5 shadow-[0_1px_6px_rgba(15,23,42,0.03)]">
-        <button
-          type="button"
-          onClick={() => setPastePanelOpen((v) => !v)}
-          className="flex w-full items-center justify-between gap-2 text-left text-xs"
+          onClick={() => setPanelOpen(true)}
+          className="flex min-h-[28px] w-full items-center justify-between gap-2 text-left"
         >
           <div className="flex min-w-0 items-center gap-2">
-            <span className="font-bold text-slate-800">📥 粘贴 {aiTarget.label} 回复并入库</span>
-            {lastImportSummary && (
-              <span className="truncate rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-                ✓ {lastImportSummary}
-              </span>
-            )}
+            <Sparkles className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
+            <span className="truncate text-xs font-bold text-slate-800 dark:text-slate-100 sm:text-sm">
+              写完手写卷了？点此 AI 批改入库
+            </span>
+            <span className="shrink-0 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 dark:bg-slate-800/90 dark:text-indigo-300">
+              {statusBadge}
+            </span>
           </div>
-          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-indigo-600">
-            {pastePanelOpen ? '收起' : '展开录入'}
-            <ChevronDown
-              className={`h-3.5 w-3.5 transition-transform duration-200 ${pastePanelOpen ? 'rotate-180' : ''}`}
-            />
-          </span>
+          <ChevronDown className="h-4 w-4 shrink-0 text-slate-400 dark:text-slate-500" />
         </button>
+      ) : (
+        <>
+          {/* 展开态顶部标题与收起按钮 */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-2xl bg-blue-600/10 text-blue-600 dark:bg-blue-500/20 dark:text-blue-300">
+                <Sparkles className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-slate-900 dark:text-slate-100 sm:text-sm">
+                  <span className="truncate">手写答卷交卷 &amp; AI 批改</span>
+                  <span className="shrink-0 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 dark:bg-slate-800/90 dark:text-indigo-300">
+                    {statusBadge}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setPanelOpen(false)}
+              aria-label="收起手写答卷交卷面板"
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/80 px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-white dark:bg-slate-800/80 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              <span>收起</span>
+              <ChevronDown className="h-3.5 w-3.5 rotate-180" />
+            </button>
+          </div>
+
+          {/* 1 秒快捷切换常用 AI 胶囊条 */}
+          <AiQuickSwitchBar currentTarget={aiTarget} className="mt-2.5" />
+
+          {/* Step 1：复制指令并跳转 AI 批改 */}
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleCopyAndJumpAi}
+              className="inline-flex items-center gap-1.5 rounded-2xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm shadow-blue-600/20 transition hover:bg-blue-700 active:scale-[0.98]"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              Step 1：复制指令并跳转 {aiTarget.label} 批改
+            </button>
+
+            <CopyButton
+              text={() => {
+                if (questions.length === 0) {
+                  throw new Error('当前筛选下暂无题目，请先切回「全量」');
+                }
+                return prebuiltPrompt;
+              }}
+              label="仅复制指令"
+              copiedLabel="已复制"
+              title="仅复制批改提示词"
+              aria-label="仅复制批改提示词"
+              onCopied={() =>
+                showToast(`已复制当前试卷完整批改指令（${questions.length} 题）`, 'success')
+              }
+              onError={(err) => {
+                if (questions.length === 0) {
+                  showToast(
+                    err instanceof Error ? err.message : '当前筛选下暂无题目，请先切回「全量」',
+                    'error',
+                  );
+                } else {
+                  setCopyFallbackOpen(true);
+                }
+              }}
+              className="rounded-xl px-2.5 py-1.5 text-[11px] data-[status=idle]:border-transparent data-[status=idle]:bg-white/70 data-[status=idle]:text-slate-500 data-[status=idle]:hover:bg-white data-[status=idle]:hover:text-blue-700 dark:data-[status=idle]:bg-slate-800/70 dark:data-[status=idle]:text-slate-300"
+            />
+          </div>
+
+          {/* Step 2：粘贴 AI 回复一键入库 */}
+          <div className="mt-3 rounded-2xl border border-indigo-100/90 bg-white/85 px-3.5 py-2.5 shadow-[0_1px_6px_rgba(15,23,42,0.03)] dark:border-slate-700/80 dark:bg-slate-900/75">
+            <button
+              type="button"
+              onClick={() => setPastePanelOpen((v) => !v)}
+              className="flex w-full items-center justify-between gap-2 text-left text-xs"
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="font-bold text-slate-800 dark:text-slate-100">
+                  Step 2：粘贴 {aiTarget.label} 回复一键入库
+                </span>
+                {lastImportSummary && (
+                  <span className="truncate rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                    ✓ {lastImportSummary}
+                  </span>
+                )}
+              </div>
+              <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+                {pastePanelOpen ? '收起' : '展开'}
+                <ChevronDown
+                  className={`h-3.5 w-3.5 transition-transform duration-200 ${pastePanelOpen ? 'rotate-180' : ''}`}
+                />
+              </span>
+            </button>
 
         {pastePanelOpen && (
           <div className="mt-3 space-y-2.5 border-t border-slate-100 pt-3 text-xs">
@@ -719,49 +729,88 @@ export function SubmissionGraderPanel({
             )}
           </div>
         )}
-      </div>
+          </div>
 
-      {/* 已上传本地 PDF 列表（纯本地离线存档、预览与删除） */}
-      {expanded && (
-        <div className="mt-3 space-y-2 border-t border-indigo-100/70 pt-3">
-          {submissions.length === 0 ? (
-            <div className="rounded-2xl bg-white/75 px-4 py-3 text-[11px] text-slate-500">
-              暂无本地 PDF 存档。你可直接点「📋 复制指令并跳转 {aiTarget.label}」并在 {aiTarget.label} 中发送 GoodNotes 导出的 PDF/截图；如需将手写 PDF 离线归档到本机，点击上方「上传交卷」即可。
-            </div>
-          ) : (
-            submissions.map((sub) => (
-              <div
-                key={sub.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/85 px-4 py-3 text-xs shadow-[0_1px_6px_rgba(15,23,42,0.03)]"
+          {/* 次要辅助操作：上传 PDF 存档 & 本地存档列表 */}
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={uploading}
+                onClick={() => fileRef.current?.click()}
+                className="inline-flex items-center gap-1 rounded-xl border border-blue-200/90 bg-white/90 px-2.5 py-1.5 font-semibold text-blue-700 transition hover:bg-blue-50 disabled:opacity-50 dark:border-blue-800/60 dark:bg-slate-800/80 dark:text-blue-300"
               >
-                <div>
-                  <div className="font-semibold text-slate-800">{sub.filename}</div>
-                  <div className="text-[11px] text-slate-500">
-                    {(sub.file_size / 1024).toFixed(1)} KB · {sub.created_at.slice(0, 16).replace('T', ' ')} ·{' '}
-                    {sub.status === 'confirmed' ? '✓ 已批改入库' : '📄 已离线保存'}
+                <FileUp className="h-3.5 w-3.5" />
+                {uploading ? '保存中...' : '上传 PDF 存档'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setExpanded((v) => !v)}
+                className="inline-flex items-center gap-1 rounded-xl border border-slate-200/80 bg-white/75 px-2.5 py-1.5 font-medium text-slate-600 transition hover:bg-white dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300"
+              >
+                <span>本地存档 ({submissions.length})</span>
+                <ChevronDown
+                  className={`h-3 w-3 transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}
+                />
+              </button>
+            </div>
+            {!pastePanelOpen && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPastePanelOpen(true);
+                  setManualPanelOpen(true);
+                }}
+                className="font-medium text-indigo-600 hover:underline dark:text-indigo-400"
+              >
+                手动四档自评
+              </button>
+            )}
+          </div>
+
+          {/* 已上传本地 PDF 列表（纯本地离线存档、预览与删除） */}
+          {expanded && (
+            <div className="mt-2.5 space-y-2 border-t border-indigo-100/70 pt-2.5 dark:border-slate-800">
+              {submissions.length === 0 ? (
+                <div className="rounded-2xl bg-white/75 px-4 py-3 text-[11px] text-slate-500 dark:bg-slate-900/60 dark:text-slate-400">
+                  暂无本地 PDF 存档。你可直接点「Step 1」并在 {aiTarget.label} 中发送手写导出的 PDF/截图；如需将手写 PDF 离线归档到本机，点击「上传 PDF 存档」即可。
+                </div>
+              ) : (
+                submissions.map((sub) => (
+                  <div
+                    key={sub.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/85 px-4 py-3 text-xs shadow-[0_1px_6px_rgba(15,23,42,0.03)] dark:bg-slate-900/75"
+                  >
+                    <div>
+                      <div className="font-semibold text-slate-800 dark:text-slate-100">{sub.filename}</div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {(sub.file_size / 1024).toFixed(1)} KB · {sub.created_at.slice(0, 16).replace('T', ' ')} ·{' '}
+                        {sub.status === 'confirmed' ? '✓ 已批改入库' : '📄 已离线保存'}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handlePreviewPdf(sub)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                        预览
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteSub(sub)}
+                        className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => handlePreviewPdf(sub)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100"
-                  >
-                    <Eye className="h-3.5 w-3.5" />
-                    预览
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteSub(sub)}
-                    className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))
+                ))
+              )}
+            </div>
           )}
-        </div>
+        </>
       )}
 
       {/* 极端剪贴板权限受限时的「点我立即复制全部」快捷弹窗兜底 */}

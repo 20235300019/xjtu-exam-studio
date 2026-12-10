@@ -261,6 +261,7 @@ export function OverviewPage() {
   const [scheduleEditorTab, setScheduleEditorTab] = useState<ScheduleEditorTab>('free');
   const [scheduleWeek, setScheduleWeek] = useState<number | null>(null);
   const [focusedDayKey, setFocusedDayKey] = useState<string | null>(null);
+  const [expandedSummaryDays, setExpandedSummaryDays] = useState<Record<string, boolean>>({});
   const [editingExamDate, setEditingExamDate] = useState(false);
   const [heatmapScope, setHeatmapScope] = useState<'course' | 'all'>('course');
   const [selectedHeatmapDate, setSelectedHeatmapDate] = useState<string | null>(null);
@@ -1297,21 +1298,27 @@ export function OverviewPage() {
                           </span>
                         )}
                       </div>
-                      {dayItem.free_window ? (
+                      {dayItem.free_window && (
                         <div className="mt-0.5 text-[11px] font-medium text-blue-700 dark:text-blue-300">
                           {dayItem.free_window}
                         </div>
-                      ) : (
-                        dayItem.course_summary && (
-                          <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                            {dayItem.course_summary}
-                          </div>
-                        )
                       )}
-                      {dayItem.free_window && dayItem.course_summary && (
-                        <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                      {dayItem.course_summary && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedSummaryDays((prev) => ({
+                              ...prev,
+                              [dayItem.day]: !prev[dayItem.day],
+                            }))
+                          }
+                          title="点击展开或收起完整课表文字"
+                          className={`mt-0.5 block w-full text-left text-[11px] text-slate-500 transition hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 ${
+                            expandedSummaryDays[dayItem.day] ? '' : 'line-clamp-1'
+                          }`}
+                        >
                           {dayItem.course_summary}
-                        </div>
+                        </button>
                       )}
                     </div>
 

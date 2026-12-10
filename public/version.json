@@ -1,5 +1,5 @@
 {
-  "latest_version": "2.1.5",
+  "latest_version": "2.1.6",
   "released_at": "2026-12-10",
   "release_notes_url": "https://github.com/20235300019/xjtu-exam-studio/releases",
   "apk_download_url": "https://github.com/20235300019/xjtu-exam-studio/releases/latest/download/xjtu-exam-studio-android-arm64.apk",
@@ -8,6 +8,17 @@
     "https://mirror.ghproxy.com/https://github.com/20235300019/xjtu-exam-studio/releases/latest/download/xjtu-exam-studio-android-arm64.apk"
   ],
   "changelog": [
+    {
+      "version": "2.1.6",
+      "date": "2026-12-10",
+      "title": "每日练习页大瘦身、复盘公式渲染修复与场景微提示",
+      "highlights": [
+        "每日练习页大幅瘦身，紧凑分段电量档位与 5 合 1 导出下拉、单行折叠手写交卷条让手机端首屏直接见题",
+        "修复「上次复盘」AI 点评的 KaTeX 公式与 Markdown 渲染，并补全深色模式样式",
+        "问 AI 弹窗与手写答卷批改区新增 1 秒快捷切换常用 AI（DeepSeek / 豆包 / Kimi / Gemini / ChatGPT）",
+        "总览页课表摘要默认单行防撑长（点击可展开），并新增查看解析划词与错题自动收录轻量场景微提示"
+      ]
+    },
     {
       "version": "2.1.5",
       "date": "2026-12-10",

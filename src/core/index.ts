@@ -15,3 +15,4 @@ export * from './auto-plan-generator';
 export * from './schedule-builder';
 export * from './pwa-install';
 export * from './plan-selection';
+export * from './contextual-hints';
