@@ -1,6 +1,6 @@
 {
-  "latest_version": "2.1.7",
-  "released_at": "2026-12-10",
+  "latest_version": "2.1.8",
+  "released_at": "2026-12-16",
   "release_notes_url": "https://github.com/20235300019/xjtu-exam-studio/releases",
   "apk_download_url": "https://github.com/20235300019/xjtu-exam-studio/releases/latest/download/xjtu-exam-studio-android-arm64.apk",
   "apk_mirror_urls": [
@@ -8,6 +8,16 @@
     "https://mirror.ghproxy.com/https://github.com/20235300019/xjtu-exam-studio/releases/latest/download/xjtu-exam-studio-android-arm64.apk"
   ],
   "changelog": [
+    {
+      "version": "2.1.8",
+      "date": "2026-12-16",
+      "title": "每日练习导出新增「自定义选题（打印机选页模式）」",
+      "highlights": [
+        "每日练习「更多导出」新增「自定义选题…」功能，支持像打印机选页一样输入题号范围（如 2-5, 8, 10，自动兼容中文逗号、顿号、空格与 ~ / — 连接符）并实时双向同步勾选状态",
+        "支持按「仅未做 / 仅错题与卡顿 / 仅填空与大题 / 全选 / 清空」一键快选，以及题号答题卡圆块点选与题干缩略预览勾选",
+        "自定义选题导出纯净手写 PDF、含解析 PDF 与离线 HTML 时严格保留原卷题号，确保 AI 批改回填不发生错位"
+      ]
+    },
     {
       "version": "2.1.7",
       "date": "2026-12-10",

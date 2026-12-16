@@ -190,7 +190,9 @@ export function PrintPaperOverlay() {
   const scopeLabel =
     printPaperOptions.exportScope === 'handwrite_only'
       ? `仅填空与大题 · ${printPaperOptions.items.length}/${printPaperOptions.totalCount ?? printPaperOptions.items.length} 题`
-      : `共 ${printPaperOptions.items.length} 题`;
+      : printPaperOptions.exportScope === 'custom'
+        ? `自选 ${printPaperOptions.items.length}/${printPaperOptions.totalCount ?? printPaperOptions.items.length} 题`
+        : `共 ${printPaperOptions.items.length} 题`;
 
   const modeLabel = printPaperOptions.mode === 'solution' ? '含解析卷' : '纯净手写卷';
 

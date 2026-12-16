@@ -61,7 +61,12 @@ export function buildPaperFileName(opts: PrintablePaperOptions): string {
     .replace(/\s+/g, '_')
     .slice(0, 48);
   const suffix = opts.mode === 'solution' ? '含解析卷' : '纯净练习卷';
-  const scopeSuffix = opts.exportScope === 'handwrite_only' ? '_仅填空与大题' : '';
+  const scopeSuffix =
+    opts.exportScope === 'handwrite_only'
+      ? '_仅填空与大题'
+      : opts.exportScope === 'custom'
+        ? `_自选${opts.items.length}题`
+        : '';
   return `${opts.paperId}_${safeTitle}_${suffix}${scopeSuffix}`;
 }
 
@@ -204,7 +209,9 @@ export function buildPrintablePaperContentHtml(opts: PrintablePaperOptions): str
         ${
           opts.exportScope === 'handwrite_only'
             ? `<span>导出范围：<strong>仅含填空与大题（共 ${opts.items.length} 题 / 原卷共 ${opts.totalCount ?? opts.items.length} 题）</strong></span>`
-            : `<span>题量：<strong>${opts.items.length} 题</strong></span>`
+            : opts.exportScope === 'custom'
+              ? `<span>导出范围：<strong>自选 ${opts.items.length} 题 / 原卷共 ${opts.totalCount ?? opts.items.length} 题</strong></span>`
+              : `<span>题量：<strong>${opts.items.length} 题</strong></span>`
         }
         ${opts.targetMinutes ? `<span>建议耗时：${opts.targetMinutes} 分钟</span>` : ''}
         <span>日期 / 得分：________________</span>

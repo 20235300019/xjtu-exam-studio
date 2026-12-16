@@ -185,7 +185,9 @@ export function buildGeminiCollabGradingPrompt(params: {
     : questions.length;
   const scopeLabel = isHandwriteOnly
     ? `仅含填空与大题导出（手写 ${handwriteCount} 题 / 原卷共 ${questions.length} 题，已附全部题单供批改回填）`
-    : '全部题目';
+    : exportScope === 'custom'
+      ? '自定义选题导出（已附全部题单供批改回填）'
+      : '全部题目';
 
   const qListText =
     questions.length > 0

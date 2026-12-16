@@ -22,6 +22,7 @@ import {
   filterItemsByEnergyTier,
   filterQuestionsByLearnedChapters,
   findSimilarQuestions,
+  formatQuestionRangeExpression,
   generateCustomPaper,
   isCustomChapterOrderActive,
   matchTocTextToChapterOrder,
@@ -29,10 +30,12 @@ import {
   moveChapterInOrder,
   normalizeChapterOrder,
   parseAiChapterOrderResponse,
+  parseQuestionRangeExpression,
   renderRichTextToHtml,
   reorderChapterList,
   resolveAllowedChapterSet,
   resolveTargetWeekendPlanId,
+  selectExportQuestionsWithOriginalIndex,
   selectRepresentativeQuestionsForKnowledge,
   sortChaptersByOrder,
 } from '@/core';
@@ -830,5 +833,44 @@ describe('核心算法与课程包规范单测', () => {
     });
     expect(onlyPersonalMd).toContain('我的行列式重构笔记');
     expect(onlyPersonalMd).not.toContain('逆矩阵速查');
+  });
+
+  it('自定义导出选题：支持打印机页码解析、反向折叠格式化与严格保留原卷题号', () => {
+    // 1. 中英文分隔符、空格、连续范围（- / ~ / —）、倒序范围与去重
+    const res1 = parseQuestionRangeExpression('1， 3-5、 8~10 5 12—11', 12);
+    expect(res1.indexes).toEqual([1, 3, 4, 5, 8, 9, 10, 11, 12]);
+    expect(res1.invalidTokens).toEqual([]);
+
+    // 2. 越界与非法片段温和容错
+    const res2 = parseQuestionRangeExpression('0, 2-4, 9-15, abc, 3 - 2', 10);
+    expect(res2.indexes).toEqual([2, 3, 4, 9, 10]);
+    expect(res2.invalidTokens).toEqual(['0', '9-15', 'abc']);
+
+    // 3. 空输入与 maxIndex=0
+    expect(parseQuestionRangeExpression('   ', 10)).toEqual({ indexes: [], invalidTokens: [] });
+    expect(parseQuestionRangeExpression('1-3', 0)).toEqual({
+      indexes: [],
+      invalidTokens: ['1-3'],
+    });
+
+    // 4. 反向折叠为紧凑易读字符串
+    expect(formatQuestionRangeExpression([10, 1, 2, 3, 5, 8, 9, 5])).toBe('1-3, 5, 8-10');
+    expect(formatQuestionRangeExpression([])).toBe('');
+
+    // 5. selectExportQuestionsWithOriginalIndex('custom') 严格保留 1-based 原卷题号
+    const mockItems = DEMO_COURSE_PACK.questions.map((q) => ({
+      question: { ...q, course_id: 'demo-math' },
+    }));
+    const customSelected = selectExportQuestionsWithOriginalIndex(
+      mockItems,
+      'custom',
+      new Set([2, 4, 5]),
+    );
+    expect(customSelected.map((x) => x.originalIndexNo)).toEqual([2, 4, 5]);
+    expect(customSelected.map((x) => x.entry.question.id)).toEqual([
+      mockItems[1].question.id,
+      mockItems[3].question.id,
+      mockItems[4].question.id,
+    ]);
   });
 });

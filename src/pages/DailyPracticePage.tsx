@@ -35,6 +35,7 @@ import {
 } from '@/core';
 import { MascotSticker } from '@/components/mascot/MascotSticker';
 import { getCourseMascot } from '@/components/mascot/mascot-config';
+import { CustomExportSelectModal } from '@/components/print/CustomExportSelectModal';
 import { QuestionCard } from '@/components/question/QuestionCard';
 import { RichText } from '@/components/math/RichText';
 import { SubmissionGraderPanel } from '@/components/submissions/SubmissionGraderPanel';
@@ -171,6 +172,8 @@ export function DailyPracticePage() {
   const [statusFilter, setStatusFilter] = useState<'all' | 'review' | 'unattempted'>('all');
   const [weekDrawerOpen, setWeekDrawerOpen] = useState(false);
   const [exportScope, setExportScope] = useState<ExportScope>('handwrite_only');
+  const [customExportIndexes, setCustomExportIndexes] = useState<number[]>([]);
+  const [customExportModalOpen, setCustomExportModalOpen] = useState(false);
   const [dismissedCheerPlanId, setDismissedCheerPlanId] = useState<string | null>(null);
   const [showExamPoolDrawer, setShowExamPoolDrawer] = useState(false);
   const [focusOpen, setFocusOpen] = useState(false);
@@ -291,6 +294,13 @@ export function DailyPracticePage() {
     setBlindHideMeta(activePlan?.plan_type === 'weekend_review');
     setStatusFilter('all');
   }, [activePlan?.id, activePlan?.plan_type]);
+
+  // 切换课程、任务、题量档位或动态题单时，重置自定义导出勾选集合并安全回落到仅填空与大题
+  useEffect(() => {
+    setCustomExportIndexes([]);
+    setCustomExportModalOpen(false);
+    setExportScope((prev) => (prev === 'custom' ? 'handwrite_only' : prev));
+  }, [activeCourseId, activePlan?.id, energyTier, customCount, ignoreGate, progress?.dynamic_items]);
 
   const dailyGuide = useLiveQuery(
     () => (activePlan ? db.daily_guides.get(activePlan.id) : undefined),
@@ -566,14 +576,29 @@ export function DailyPracticePage() {
     showToast('已完成刷前精讲打卡，开始刷题！', 'success');
   };
 
-  const handleExportPdf = (mode: 'pure' | 'solution', asHtml = false) => {
+  const handleExportPdf = (
+    mode: 'pure' | 'solution',
+    asHtml = false,
+    overrideCustomIndexes?: number[],
+  ) => {
     if (visibleList.length === 0) {
       showToast('当前档位筛选结果为空，请先切回「标准档」再导出', 'error');
       return;
     }
-    const selectedItems = selectExportQuestionsWithOriginalIndex(visibleList, exportScope);
+    const effectiveScope: ExportScope = overrideCustomIndexes ? 'custom' : exportScope;
+    const effectiveCustomIndexes = overrideCustomIndexes ?? customExportIndexes;
+    const selectedItems = selectExportQuestionsWithOriginalIndex(
+      visibleList,
+      effectiveScope,
+      effectiveCustomIndexes,
+    );
     if (selectedItems.length === 0) {
-      showToast('本套练习暂无填空或大题，可切换为「全部题目」导出', 'info');
+      showToast(
+        effectiveScope === 'custom'
+          ? '请至少勾选 1 道题目后再导出'
+          : '本套练习暂无填空或大题，可切换为「全部题目」导出',
+        'info',
+      );
       return;
     }
     const tierNote =
@@ -583,7 +608,7 @@ export function DailyPracticePage() {
           ? `【自定义档：共 ${visibleList.length} 题（目标 ${customCount} 题），约 ${estimatedMinutes} 分钟】`
           : '';
     const exportMinutes =
-      exportScope === 'handwrite_only'
+      effectiveScope === 'handwrite_only' || effectiveScope === 'custom'
         ? estimateItemsMinutes(selectedItems.map(({ entry }) => entry))
         : estimatedMinutes;
     const opts: PrintablePaperOptions = {
@@ -594,7 +619,7 @@ export function DailyPracticePage() {
       targetMinutes: exportMinutes,
       notes: [tierNote, effectiveNotes].filter(Boolean).join(' '),
       mode,
-      exportScope,
+      exportScope: effectiveScope,
       totalCount: visibleList.length,
       blindHideMeta,
       items: selectedItems.map(({ entry, originalIndexNo }) => ({
@@ -608,9 +633,11 @@ export function DailyPracticePage() {
       void shareOrDownloadHtmlPaper(opts).then((res) => {
         if (res === 'cancelled') return;
         showToast(
-          exportScope === 'handwrite_only'
+          effectiveScope === 'handwrite_only'
             ? `已导出仅含填空与大题的离线 HTML 练习卷（${selectedItems.length}/${visibleList.length} 题）`
-            : '已导出独立离线 HTML 练习卷',
+            : effectiveScope === 'custom'
+              ? `已导出自选 ${selectedItems.length} 题的离线 HTML 练习卷`
+              : '已导出独立离线 HTML 练习卷',
           'success',
         );
       });
@@ -618,6 +645,15 @@ export function DailyPracticePage() {
       openOfflinePrintPaper(opts);
     }
   };
+
+  const initialCustomSelection =
+    customExportIndexes.length > 0
+      ? customExportIndexes
+      : exportScope === 'all'
+        ? visibleList.map((_, idx) => idx + 1)
+        : selectExportQuestionsWithOriginalIndex(visibleList, 'handwrite_only').map(
+            (x) => x.originalIndexNo,
+          );
 
   let lastRenderedBannerKey: string | null = null;
   const heroGradient = getHeroGradientByCourse(activeCourseId, course?.short_name);
@@ -1082,7 +1118,12 @@ export function DailyPracticePage() {
                   className="inline-flex items-center gap-1.5 rounded-l-2xl bg-white px-3.5 py-2 text-xs font-semibold text-slate-900 shadow-sm transition hover:bg-blue-50"
                 >
                   <FileDown className="h-3.5 w-3.5 text-blue-600" />
-                  导出手写卷 PDF
+                  <span>导出手写卷 PDF</span>
+                  {exportScope === 'custom' && customExportIndexes.length > 0 && (
+                    <span className="rounded-full bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-blue-700">
+                      {customExportIndexes.length}题
+                    </span>
+                  )}
                 </button>
                 <button
                   type="button"
@@ -1122,6 +1163,24 @@ export function DailyPracticePage() {
                         }`}
                       >
                         全部题目
+                      </button>
+                    </div>
+                    <div className="px-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExportMenuOpen(false);
+                          setCustomExportModalOpen(true);
+                        }}
+                        className={`flex w-full items-center justify-center rounded-xl px-2 py-1.5 text-[11px] font-semibold transition ${
+                          exportScope === 'custom' && customExportIndexes.length > 0
+                            ? 'bg-blue-600 text-white'
+                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-700 dark:text-slate-200 dark:hover:bg-slate-600'
+                        }`}
+                      >
+                        {exportScope === 'custom' && customExportIndexes.length > 0
+                          ? `自定义（已选 ${customExportIndexes.length} 题）· 修改`
+                          : '自定义选题…'}
                       </button>
                     </div>
                     <div className="border-t border-slate-100 pt-1.5 dark:border-slate-700">
@@ -1644,6 +1703,26 @@ export function DailyPracticePage() {
           />
         </Suspense>
       )}
+
+      <CustomExportSelectModal
+        open={customExportModalOpen}
+        items={visibleList}
+        latestMap={latestMap}
+        initialSelectedIndexes={initialCustomSelection}
+        onClose={() => setCustomExportModalOpen(false)}
+        onSaveOnly={(indexes) => {
+          setCustomExportIndexes(indexes);
+          setExportScope('custom');
+          setCustomExportModalOpen(false);
+          showToast(`已保存自定义选题（共 ${indexes.length} 题），可直接点击导出`, 'success');
+        }}
+        onExport={(indexes, mode, asHtml) => {
+          setCustomExportIndexes(indexes);
+          setExportScope('custom');
+          setCustomExportModalOpen(false);
+          handleExportPdf(mode, Boolean(asHtml), indexes);
+        }}
+      />
 
       {modals}
     </div>

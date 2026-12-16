@@ -12,7 +12,7 @@ import type {
 } from '@/types';
 
 export type EnergyTier = 'standard' | 'minimum' | 'custom';
-export type ExportScope = 'handwrite_only' | 'all';
+export type ExportScope = 'handwrite_only' | 'all' | 'custom';
 
 /** 客观测验题型枚举（仅导出填空与大题时排除） */
 export const OBJECTIVE_QUESTION_TYPES = new Set<string>(['tf', 'choice', 'multi_choice']);
@@ -22,13 +22,115 @@ export function isHandwriteQuestion(question: Pick<QuestionRecord, 'q_type'>): b
   return !OBJECTIVE_QUESTION_TYPES.has(question.q_type);
 }
 
+/**
+ * 解析打印机页码风格的题号范围表达式（1-based）
+ * - 支持示例：`1, 3-5, 8~10`，兼容中文逗号 `，`、顿号 `、`、空格与 `-` / `~` / `—` 等范围符
+ * - 支持倒序范围（如 `5-2` 自动规范化为 `2-5`）、自动去重并升序排列
+ * - 越界或无法识别的片段会记录到 `invalidTokens` 供温和提示，不抛出异常
+ */
+export function parseQuestionRangeExpression(
+  expr: string,
+  maxIndex: number,
+): { indexes: number[]; invalidTokens: string[] } {
+  const max = Number.isFinite(maxIndex) ? Math.max(0, Math.floor(maxIndex)) : 0;
+  const trimmed = String(expr || '').trim();
+  if (!trimmed) {
+    return { indexes: [], invalidTokens: [] };
+  }
+
+  // 先把范围符两侧的多余空白折叠掉，避免 "3 - 5" 被按空格拆碎
+  const normalized = trimmed.replace(/\s*([-~—–－〜～]+)\s*/g, '$1');
+  const rawTokens = normalized.split(/[\s,，、;；]+/).filter(Boolean);
+
+  const selected = new Set<number>();
+  const invalidTokens: string[] = [];
+
+  for (const token of rawTokens) {
+    if (/^\d+$/.test(token)) {
+      const n = Number.parseInt(token, 10);
+      if (n >= 1 && n <= max) {
+        selected.add(n);
+      } else {
+        invalidTokens.push(token);
+      }
+      continue;
+    }
+
+    const rangeParts = token.split(/[-~—–－〜～]/);
+    if (
+      rangeParts.length === 2 &&
+      /^\d+$/.test(rangeParts[0]) &&
+      /^\d+$/.test(rangeParts[1])
+    ) {
+      const start = Number.parseInt(rangeParts[0], 10);
+      const end = Number.parseInt(rangeParts[1], 10);
+      const lo = Math.min(start, end);
+      const hi = Math.max(start, end);
+
+      if (lo < 1 || hi > max) {
+        invalidTokens.push(token);
+      }
+
+      const clampedLo = Math.max(1, lo);
+      const clampedHi = Math.min(max, hi);
+      for (let i = clampedLo; i <= clampedHi; i++) {
+        selected.add(i);
+      }
+      continue;
+    }
+
+    invalidTokens.push(token);
+  }
+
+  return {
+    indexes: Array.from(selected).sort((a, b) => a - b),
+    invalidTokens,
+  };
+}
+
+/**
+ * 将 1-based 题号集合反向折叠为紧凑易读的范围字符串
+ * 例如 `[1, 2, 3, 5, 8, 9, 10]` -> `"1-3, 5, 8-10"`
+ */
+export function formatQuestionRangeExpression(indexes: Iterable<number>): string {
+  const sorted = Array.from(
+    new Set(
+      Array.from(indexes).filter((n) => Number.isInteger(n) && n >= 1),
+    ),
+  ).sort((a, b) => a - b);
+
+  if (sorted.length === 0) return '';
+
+  const parts: string[] = [];
+  let rangeStart = sorted[0];
+  let rangeEnd = sorted[0];
+
+  for (let i = 1; i < sorted.length; i++) {
+    const cur = sorted[i];
+    if (cur === rangeEnd + 1) {
+      rangeEnd = cur;
+    } else {
+      parts.push(rangeStart === rangeEnd ? `${rangeStart}` : `${rangeStart}-${rangeEnd}`);
+      rangeStart = cur;
+      rangeEnd = cur;
+    }
+  }
+  parts.push(rangeStart === rangeEnd ? `${rangeStart}` : `${rangeStart}-${rangeEnd}`);
+  return parts.join(', ');
+}
+
 /** 按导出范围过滤题目并保留每道题在原套卷中的 1-based 原始题号 */
 export function selectExportQuestionsWithOriginalIndex<T extends { question: QuestionRecord }>(
   items: T[],
   scope: ExportScope,
+  customIndexes?: Iterable<number>,
 ): Array<{ entry: T; originalIndexNo: number }> {
   const indexed = items.map((entry, idx) => ({ entry, originalIndexNo: idx + 1 }));
   if (scope === 'all') return indexed;
+  if (scope === 'custom') {
+    const allowed = customIndexes instanceof Set ? customIndexes : new Set(customIndexes ?? []);
+    return indexed.filter(({ originalIndexNo }) => allowed.has(originalIndexNo));
+  }
   return indexed.filter(({ entry }) => isHandwriteQuestion(entry.question));
 }
 
